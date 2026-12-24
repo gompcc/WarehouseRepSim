@@ -24,32 +24,34 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 - Plans must survive chats, water breaks and varying walking speeds.
 
 ## Key decisions
-- New package `warehouse_brain/`; legacy package kept as the map source, untouched.
+- New package `warehouse_brain/`; legacy package kept as the fallback map, untouched.
 - One `controller.py` drives both simulator and live service.
-- "20,000 per hour" in the brief read as **per day** (stated both ways). Unconfirmed.
-- Real quoted figure is the full cold-start day, not steady running.
-- Compare against people with trolleys, not only against the old simulation.
+- Volume is **per day** (owner's own two-pager: ~1,500 an hour now, 2,000 target).
+- Quote `all_in_pence` from full cold-start days. `pence` is for comparing rules only.
+- Real floor lives in `data/private/floor.json`, rebuilt by `warehouse_brain.floor_export`.
+- Policy frozen 24 Dec after the flow work. Do not re-tune on fewer than 4 paired days.
 
-## Findings (data in `results/brain/*.json`, rebuilt by `experiments/brain_study.py`)
-1. Lines per walk dominates. One line a walk is far worse than trolleys; ~4 is parity.
-2. Recommended: 6 lines a walk, 12 pickers (3/3/6), 18 robots, 38 carts, 8 pack-off
-   positions, pick from bays facing each station: 10.2 h, 12.4p. 14 + 21: 8.8 h, 12.7p.
-3. Trolley, 3 boxes: 13.6-14.3p. **Trolley, 6 boxes: 10.4-11.1p, beats the robots.**
-4. Too few robots per picker is a cliff; keep ~1.5. One picker in the wrong zone: +1.5-4p.
-5. Pack-off slots were the hidden ceiling (~2,200 lines/h): slot is held for the journey.
-6. Relaxing the empty-slot rule is worth nothing measurable. Do not change the RCS.
-7. Committing walks ahead always costs; forecasts are stale after ~2 min.
-8. Decision weights sit on a plateau (two searches); structure matters, tuning does not.
-9. All pick slots full of waiting carts = permanent lock. Engine parks stuck carts.
+## Findings (real floor; `results/brain/REPORT.md`, data in `results/brain/*.json`)
+1. Recommended: 4+7 pickers, 12 robots, 34 carts, 6 lines a walk: 14.2p all in, 11.2 h.
+2. One shift: 6+11 pickers, 20 robots, 44 carts: 15.2p, about 7.5 h.
+3. Ideal 3-box trolley 14.4-14.6p; robots pay below ~144 trolley lines per person-hour.
+   6-box trolley 10.9p. At 66 lines a cart: robots 11.0p, 3-box trolley 10.0p.
+4. Crew must match the two walking zones (36/64 of shelves). ~1.1 robots per picker.
+5. The empty-slot rule costs at most 0.2p. Committing ahead always costs.
+6. Queueing finished carts beside pack-off fixes long dwell, but is cost-neutral.
+7. Rejected after testing: strong neglect bonus, fifth pack-off, parking everything,
+   more carts and higher WIP, moving hot stock to the track with this crew split.
 
 ## Assumptions to replace with real data
-Map distances, product locations, orders (synthetic, 6.7 lines), walking 1.3 m/s,
-handling 10 s a line, 3 boxes a cart, pauses, robot speed 1 m/s, 5-year robot life.
+Product locations, orders (synthetic, ~20 lines a cart), aisle lengths, walking 1.3 m/s,
+handling 10 s a line, 3 boxes a cart, pauses, robot speed 1 m/s, 5-year robot life,
+south walking route, stations for four far aisles.
 
 ## Open items
 - [ ] Owner: photos and video (mentioned twice, never arrived in the session).
 - [ ] The repository is PUBLIC: live floor data stays in `data/private/` (gitignored).
-- [ ] Owner: exact map, order list, product locations, floor photos or video.
+- [ ] Owner: `shelfandpickdata` folder and floor-map HTML (mentioned, never arrived).
+- [ ] Owner: one full day of orders with times; aisle lengths and shelf numbering.
 - [ ] Owner: today's real picks per person-hour, trolley size, boxes per cart.
 - [ ] Owner: RCS / middleware interface document. `HikRcs` is an unverified template.
 - [ ] Live service: short picks, carts moved by hand, robot withdrawn mid-mission, auth.

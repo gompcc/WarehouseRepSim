@@ -74,9 +74,13 @@ def simulate_cmd(a):
 
 def day(a):
     runs = pmap(full_day, [scenario(a).but(seed=s) for s in range(1, a.seeds + 1)])
-    h = [r["finish_h"] for r in runs]
-    print(f"{a.lines:,} lines finished in {st.mean(h):.1f} h (range {min(h):.1f}-{max(h):.1f}), "
-          f"{st.mean(r['pence'] for r in runs):.2f}p per pick")
+    h = [r["clock_h"] for r in runs]
+    m = lambda k: st.mean(r[k] for r in runs)
+    print(f"{a.lines:,} lines in {st.mean(h):.1f} h with breaks (range {min(h):.1f}-{max(h):.1f}), "
+          f"{m('paid_h'):.2f} paid h a picker\n"
+          f"{m('all_in_pence'):.2f}p per pick all in: pickers {m('pick_labour'):.2f}, "
+          f"loading and pack-off {m('station_labour'):.2f}, robots and carts {m('equipment'):.2f}\n"
+          f"{m('pence'):.2f}p counting pickers and robots only")
 
 
 def size(a):
@@ -108,7 +112,7 @@ def main():
     for name, fn in (("check", check), ("simulate", simulate_cmd), ("day", day), ("size", size),
                      ("flow", flow)):
         p = sub.add_parser(name)
-        p.add_argument("--layout", help="layout JSON (default: recommended variant of the old map)")
+        p.add_argument("--layout", help="layout JSON (default: the real floor if present, else the old map)")
         p.add_argument("--orders", help="CSV: order_id,sku,qty")
         p.add_argument("--products", help="CSV: sku,location_id")
         p.add_argument("--pickers", type=int, default=RECOMMENDED.pickers)

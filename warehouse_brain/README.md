@@ -10,10 +10,25 @@ Python 3.10+, standard library only. Findings: `results/brain/REPORT.md`.
 python -m warehouse_brain simulate            # lines/hour and pence per pick
 python -m warehouse_brain day                 # 20,000 lines, cold start to last box
 python -m warehouse_brain size                # rank fleets around the current one
+python -m warehouse_brain flow                # what holds bays and robots up, and for how long
 python -m warehouse_brain.replay replay.html  # watch it
 python -m warehouse_brain.tune                # search for better decision weights
 python -m experiments.brain_study fleet rcs   # rebuild sections of the study
 ```
+
+**Which floor?** If `data/private/floor.json` exists (or `BRAIN_LAYOUT` names a
+file) everything runs on it. That folder is never committed, because the repository
+is public. Without it the old approximate map is used, and results differ. To
+rebuild it from a live floor export and its track graph:
+
+```bash
+python -m warehouse_brain.floor_export export.json graph.json data/private/floor.json
+```
+
+**Two cost figures.** `pence` counts pickers and robots only and suits comparing
+rules. `all_in_pence` (from `day`) is the one to quote: whole half shifts, paid
+breaks, overtime, and the people who load and empty carts. It leaves out
+supervision, sealing and labelling, software and floor space.
 
 ## Use your real warehouse
 
@@ -54,7 +69,10 @@ robot. Events go to `POST /event`, each with a unique `id` (resending is safe):
 | `dropped` | ring scanner | `picker`, `cart`: all lines for that cart are in their boxes |
 
 Each reply lists the new commands. Phones read `GET /picker/<id>`; a wallboard
-can read `GET /state`. Impossible events are refused with 409 and change nothing.
+can read `GET /state`. `GET /alerts` lists whatever has stopped flowing: a robot
+late by its clock (the RCS shows faults on its screen and does not send them), a
+finished cart still in its bay, a cart nobody has touched, or an RCS refusing jobs.
+Impossible events are refused with 409 and change nothing.
 
 **Restart.** Events are written to disk before they are acted on. Restarting
 with the same `--journal` replays them and resumes. Start a new journal each day.

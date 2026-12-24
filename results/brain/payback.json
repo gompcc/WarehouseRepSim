@@ -2,11 +2,11 @@
  "recommended": {
   "robots_bought": 14,
   "capital": 150200.0,
-  "break_even_lines_per_person_hour": 143.54792477672734
+  "break_even_lines_per_person_hour": 144.1901105116868
  },
  "one shift": {
   "robots_bought": 23,
-  "capital": 244400.0,
-  "break_even_lines_per_person_hour": 114.00408726629288
+  "capital": 243200.0,
+  "break_even_lines_per_person_hour": 134.19551685711878
  }
 }
