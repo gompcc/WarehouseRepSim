@@ -161,7 +161,7 @@ ON_SITE = os.path.exists(SITE)
 # over the walking zones (work splits about 36 / 64 on the real floor).
 if ON_SITE:
     RECOMMENDED = Scenario(layout=SITE, pickers=11, staffing=(4, 7), agvs=12, carts=34)
-    ONE_SHIFT = RECOMMENDED.but(pickers=17, staffing=(6, 11), agvs=20, carts=48)
+    ONE_SHIFT = RECOMMENDED.but(pickers=17, staffing=(6, 11), agvs=20, carts=44)
     TWO_SHIFTS = RECOMMENDED.but(pickers=8, staffing=(3, 5), agvs=9, carts=28)
 else:
     RECOMMENDED = Scenario(layout="pack8+more_slots", pickers=12, agvs=18, carts=38)

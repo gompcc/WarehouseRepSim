@@ -110,7 +110,8 @@ def record(scenario, start_h=1.0, minutes=30, costs=Costs()) -> dict:
     x0 = min(c[0] for c in lay.racks) if lay.racks else 0
     return {
         "w": lay.width, "h": lay.height, "x0": x0, "secs": minutes * 60,
-        "track": lay.track, "racks": sorted(lay.racks),
+        "track": lay.track, "edges": lay.data["edges"],
+        "spurs": [[i, s.access, s.exit] for i, s in enumerate(lay.slots)], "racks": sorted(lay.racks),
         "slots": [[s.id, s.kind, s.station, *s.cell] for s in lay.slots],
         "agvs": [rec.agvs.get(a.id) or [[0, *lay.slots[a.slot].cell, -1]] for a in w.agvs],
         "people": [rec.people.get(p.id) or [[0, *lay.walk_cells(p.pt, p.pt)[0], 0]] for p in w.people],

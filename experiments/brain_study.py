@@ -178,12 +178,14 @@ def site():
     from warehouse_brain.floor_export import build
     e, g = json.load(open(raw)), json.load(open(graph))
     arms = {"base": R}
-    for name, kw in {"aisles half as long": dict(pitch=0.2), "aisles 50% longer": dict(pitch=0.6),
+    for name, kw in {"aisles half as long": dict(pitch=0.2), "aisles 12% longer": dict(pitch=0.45),
                      "aisles open at both ends": dict(open_ends=True),
-                     "far aisles included": dict(far_aisles=True)}.items():
+                     "far aisles included": dict(far_aisles=True),
+                     "fifth pack-off position": dict(extra_pack=True)}.items():
         path = os.path.join("data", "private", name.replace(" ", "_").replace("%", "") + ".json")
         build(e, g, **kw).to_json(path)
-        arms[name] = R.but(layout=path)
+        same = layout_for(path).n_zones == layout_for(R.layout).n_zones
+        arms[name] = R.but(layout=path, staffing=R.staffing if same else None)
     return compare(arms, (1, 2, 3))
 
 
@@ -264,7 +266,9 @@ def _shock(job):
               s.carts, list(s.staffing) if s.staffing else None, s.physics, seed)
     w.run(5400)
     if kind == "robot dead on track 5 min":
-        a = next(a for a in w.agvs if a.node < w.n_track)
+        while not (on := [a for a in w.agvs if a.node < w.n_track]):
+            w.run(w.now + 1.0)
+        a = on[0]
         a.next_stall = w.now
         w.stall_once = 300.0
     elif kind == "20% of pickers stop for 15 min":
@@ -311,8 +315,8 @@ def _roll(job):
     w.start_at = 1800.0 if on else float("inf")
     w.run(1800)
     a = w.stats["lines"]
-    w.run(1800 + 2400)
-    return {"lines_per_hour": (w.stats["lines"] - a) * 1.5, "changed": w.changed,
+    w.run(1800 + 1200)
+    return {"lines_per_hour": (w.stats["lines"] - a) * 3.0, "changed": w.changed,
             "decisions": len(w.think), "think_s": st.mean(w.think) if w.think else 0.0}
 
 

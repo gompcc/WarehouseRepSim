@@ -21,6 +21,8 @@ class Policy:
     w_load: float = 20.0            # weight on zone workload imbalance
     reserve_slots: int = 0          # pick slots kept free for carts mid-route
     wip_per_picker: float = 2.5     # carts on the pick floor per picker
+    overflow_after: float = 60.0    # seconds an emptied cart waits for a depot bay
+    stored_last: bool = True        # stored empties yield the depot to the pack-off
     park_after: float = 60.0        # seconds stuck before a cart gives up its slot
     # --- what a picker does next -------------------------------------------
     lines_per_trip: int = 6         # lines carried per walk

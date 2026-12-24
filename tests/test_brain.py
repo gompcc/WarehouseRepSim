@@ -284,6 +284,24 @@ def test_rcs_outage_queues_missions_and_restart_resends(lay, tmp_path):
     assert [m[:3] for m in up.sent] == [("carry", "M0000001", "A1")] and not b2.unsent
 
 
+def test_a_silent_robot_raises_an_alert(lay, tmp_path):
+    """The RCS does not report faults, so no progress has to be the signal."""
+    t = [0.0]
+    b = Brain(lay, Policy(), RecordingRcs(), str(tmp_path / "j.jsonl"), clock=lambda: t[0])
+    for i, ev in enumerate([
+            {"type": "add_cart", "cart": "C1", "slot": "Depot-1"},
+            {"type": "add_agv", "agv": "A1", "slot": "Depot-1"},
+            {"type": "picker_on", "picker": "P1", "slot": "S1-1"},
+            {"type": "order", "order": "O1",
+             "lines": [{"sku": "S", "location": "L0001", "qty": 1}]},
+            {"type": "cart_loaded", "cart": "C1"}]):
+        b.handle({"id": str(i), **ev})
+    t[0] = 120.0
+    assert b.alerts() == []
+    t[0] = 300.0
+    assert [(a["why"], a["what"]) for a in b.alerts()] == [("robot late", "A1")]
+
+
 def test_http_round_trip(small):
     from http.server import ThreadingHTTPServer
     srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(small))

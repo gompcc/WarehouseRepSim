@@ -31,6 +31,8 @@ class Line:
         self.loc, self.pt, self.zone, self.qty, self.cart = loc, pt, zone, qty, cart
 
 
+KEEP=2
+
 class CartState:
     __slots__ = ("id", "state", "slot", "dest", "eta", "agv_coming", "later",
                  "open", "in_hand", "since", "kind_dest", "stops", "loaded_at", "touched",
@@ -157,7 +159,9 @@ class Controller:
         self.slot_cart[slot] = cart
         self.slot_res[slot] = None
         kind = self.layout.slots[slot].kind
-        if kind == "pick":
+        if kind == "pick" and not (c.open or c.in_hand or c.later or c.full):
+            c.state = EMPTY          # overflow storage: nothing to pick or pack
+        elif kind == "pick":
             c.state = PICKING
             self.zone_dirty[self.layout.zone_of_pt[self.layout.slot_pt[slot]]] = True
         elif kind == "pack":
@@ -351,20 +355,40 @@ class Controller:
         kind = {FINISHED: "pack", LOADED: "pack", PACKED: "depot",
                 EMPTY: "depot"}[c.state]
         free = self._free(kind, c.slot, now)
-        if not free and c.state == PACKED and len(self._free("pack", c.slot, now)) <= 1:
-            free = [] if p.pack_direct < 1e9 else self._free("park", c.slot, now)
+        if not free and c.state == PACKED and now - c.since >= p.overflow_after and (
+                len(self._free("pack", c.slot, now)) <= 1):
+            free = self._free("park", c.slot, now)
+            if p.pack_direct < 1e9 and len(free) <= 4:   # kept for the pack queue
+                free = []
             if not free:                                 # overflow: spare pick bays
-                free = self._free("pick", c.slot, now)
-                if len(free) < 10:
-                    free = []
+                free = self._spare_bays(c.slot, now)
         if not free:
             return None
         return min(free, key=lambda s: (self.drive_s(c.slot, s), s)), None, 0.0
+
+    def _spare_bays(self, slot, now, keep=2):
+        """Pick bays that may store an empty cart. Stored carts must leave
+        every station *keep* working bays, or loaded carts could never get in."""
+        free = self._free("pick", slot, now)
+        if len(free) < 10:
+            return []
+        open_ = {}
+        for i in self.by_kind["pick"]:
+            cart = self.slot_cart[i] if self.slot_cart[i] is not None else self.slot_res[i]
+            c = None if cart is None else self.carts[cart]
+            stored = c is not None and not (c.open or c.in_hand or c.later or c.full) and (
+                c.state in (EMPTY, PACKED, MOVING))
+            st = self.layout.slots[i].station
+            open_[st] = open_.get(st, 0) + (not stored)
+        return [i for i in free if open_[self.layout.slots[i].station] > keep]
 
     def _move_carts(self, now, out):
         p, lay = self.p, self.layout
         ready = []
         floor = 0
+        # A cart stored elsewhere must not take the depot bay that a cart
+        # still blocking the pack-off needs
+        emptied = any(c.state == PACKED for c in self.carts.values())
         for c in self.carts.values():
             if c.open or c.in_hand or (c.later and c.state in (PICKING, MOVING)):
                 floor += 1               # finished carts must not hold up new work
@@ -380,7 +404,8 @@ class Controller:
                 ready.append((1, c.since, c))
             elif c.state == LOADED:
                 ready.append((2, c.since, c))
-            elif c.state == EMPTY and lay.slots[c.slot].kind != "depot":
+            elif c.state == EMPTY and lay.slots[c.slot].kind != "depot" and not (
+                    p.stored_last and emptied):
                 ready.append((3, c.since, c))
         if not ready:
             return

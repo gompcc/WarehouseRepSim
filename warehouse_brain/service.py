@@ -10,6 +10,7 @@ deterministic the floor resumes exactly where it stopped.
     POST /event   {"id": "unique", "type": "...", ...}      -> commands issued
     GET  /picker/<id>   current walk for that picker's phone
     GET  /state         carts, robots, slots, backlog
+    GET  /alerts        whatever has stopped flowing, worst first
     GET  /health
 """
 from __future__ import annotations
@@ -48,6 +49,7 @@ class Brain:
         self.order_names: list[str] = []
         self.walks: dict[int, dict] = {}
         self.missions: dict[str, dict] = {}                   # by robot name
+        self.sent_at: dict[str, float] = {}                   # by robot name
         self.seen: dict[str, list] = {}
         self.unsent: list[tuple] = []
         self.n_missions = 0
@@ -214,6 +216,7 @@ class Brain:
                 del self.walks[k]
                 c.picker_free(k, self.layout.slot_pt[self.slot_no[d["slot"]]], now)
         out = [self._issue(cmd) for cmd in c.decide(now)]
+        self.sent_at.update({m["agv"]: now for m in out if m["do"] in ("move", "carry")})
         self.seen[ev["id"]] = out
         return out
 
@@ -290,6 +293,37 @@ class Brain:
                 "lines_done": c.lines_done, "rcs_unsent": len(self.unsent),
             }
 
+    def alerts(self, robot_s: float = 240.0, finished_s: float = 300.0,
+               untouched_s: float = 600.0) -> list[dict]:
+        """What a floor lead should walk over to. Robot faults show on the RCS
+        screen, not in its replies, so a fault is inferred from no progress."""
+        with self.lock:
+            now, c, out = self.clock(), self.ctl, []
+
+            def add(why, name, since, slot, limit, do):
+                if now - since > limit:
+                    out.append({"why": why, "what": name, "slot": slot, "do": do,
+                                "minutes": round((now - since) / 60, 1)})
+            for name, m in self.missions.items():
+                add("robot late", name, self.sent_at[name], m["slot"], robot_s,
+                    "read the RCS screen for a fault, then clear the track")
+            for x in c.carts.values():
+                if x.slot is None or x.state not in ("picking", "finished"):
+                    continue
+                name, slot = self.names["cart"][x.id], self.layout.slots[x.slot].id
+                since = max(x.since, x.touched)
+                if x.open:
+                    add("cart neglected", name, since, slot, untouched_s,
+                        "send the nearest free picker")
+                elif not x.in_hand:
+                    add("finished cart not leaving", name, since, slot, finished_s,
+                        "check pack-off is being emptied and a robot is free")
+            if self.unsent:
+                m = self.unsent[0]
+                add("RCS not accepting jobs", m["mission"], self.sent_at.get(m["agv"], now),
+                    m["slot"], 10.0, "check the link to the RCS")
+            return sorted(out, key=lambda a: -a["minutes"])
+
 
 def _trim_torn_line(path):
     """Drop a half-written final line so new events start on a clean one."""
@@ -315,6 +349,8 @@ def make_handler(brain: Brain):
                 self._reply(200, {"ok": True, "rcs_unsent": len(brain.unsent)})
             elif self.path == "/state":
                 self._reply(200, brain.state())
+            elif self.path == "/alerts":
+                self._reply(200, brain.alerts())
             elif self.path.startswith("/picker/"):
                 try:
                     self._reply(200, brain.picker_view(self.path[8:]))
