@@ -21,6 +21,11 @@ class Costs:
     agv_availability: float = 0.88     # charging + downtime: buy more than you run
     cart_price: float = 300.0
     working_days: float = 253.0
+    # What the all-in figure adds to the floor figure
+    paid_block_h: float = 3.75         # people are paid in half shifts
+    shift_h: float = 7.5
+    paid_break_min: float = 20.0       # per shift, on top of chats and water
+    station_s_per_cart: float = 80.0   # loading boxes (60 s) + pack-off (20 s)
 
     @property
     def employer_cost(self) -> float:
@@ -44,9 +49,28 @@ class Costs:
 
     def pence_per_pick(self, lines_per_hour: float, pickers: int, agvs: int,
                        carts: int, daily_lines: float = 20_000.0) -> float:
-        """All-in cost when *daily_lines* are picked at this steady rate."""
+        """Floor picking only, everyone paid to the minute: use it to compare
+        decisions, not to quote. ``all_in`` is the figure to quote."""
         if lines_per_hour <= 0:
             return float("inf")
         hours = daily_lines / lines_per_hour
         return 100.0 * (pickers * self.labour_hour * hours
                         + self.equipment_day(agvs, carts)) / daily_lines
+
+    def all_in(self, hours: float, pickers: int, agvs: int, carts: int,
+               lines: float, carts_out: float) -> dict:
+        """Pence per pick for a real day of *hours*: whole half shifts, paid
+        breaks, and the people who load carts and take boxes off them.
+        Not included: supervision, sealing and labelling, software, floor space.
+        """
+        gross = self.shift_h / (self.shift_h - self.paid_break_min / 60.0)
+        need = hours * gross                       # breaks lengthen the day
+        paid = math.ceil(need / self.paid_block_h - 1e-9) * self.paid_block_h
+        pick = pickers * paid * self.labour_hour
+        station = carts_out * self.station_s_per_cart / 3600 * gross * self.labour_hour
+        kit = self.equipment_day(agvs, carts)
+        return {"all_in_pence": 100.0 * (pick + station + kit) / lines,
+                "pick_labour": 100.0 * pick / lines,
+                "station_labour": 100.0 * station / lines,
+                "equipment": 100.0 * kit / lines,
+                "clock_h": need, "paid_h": paid}

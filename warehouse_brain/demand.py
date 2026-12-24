@@ -16,7 +16,7 @@ class DemandModel:
     lines_sd: float = 4.0
     lines_max: int = 25
     popularity: str = "legacy"     # 'legacy' half-normal | 'uniform' | 'pareto'
-    qty_mean: float = 3.0          # units per line
+    qty_mean: float = 1.5          # units per line (live cart: 1.3)
     slotting: str = "scattered"    # 'scattered' | 'near_track'
     slot_seed: int = 7
 

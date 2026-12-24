@@ -95,6 +95,7 @@ def full_day(s: Scenario, costs: Costs = Costs(), recorder=None) -> dict:
     lines, h = w.stats["lines"], end / 3600
     return {"finish_h": h, "lines": lines, "lines_per_hour": lines / h,
             "pence": costs.pence_per_pick(lines / h, s.pickers, s.agvs, s.carts, lines),
+            **costs.all_in(h, s.pickers, s.agvs, s.carts, lines, w.stats["carts"]),
             "hourly": w.hourly, "boxes": w.stats["boxes"]}
 
 

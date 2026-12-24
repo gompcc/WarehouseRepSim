@@ -24,6 +24,7 @@ class Policy:
     park_after: float = 60.0        # seconds stuck before a cart gives up its slot
     # --- what a picker does next -------------------------------------------
     lines_per_trip: int = 6         # lines carried per walk
+    units_per_trip: int = 15        # what one person can hold or carry in a tote
     multi_cart: bool = True         # one walk may serve several carts
     carts_per_trip: int = 6         # most carts one walk may serve
     far_value: float = 0.5          # extra worth of a line 20 m from its cart
@@ -33,11 +34,16 @@ class Policy:
     anticipate: bool = True         # pick for carts still driving to a slot
     w_finish: float = 40.0          # bonus for a walk that completes a cart
     w_age: float = 1.0              # bonus per minute a cart has been waiting
+    w_neglect: float = 0.0          # extra per minute nobody has worked on it
     lookahead: int = 1              # walks evaluated ahead before choosing
     freeze: int = 1                 # walks committed ahead (1 = decide live)
     # --- what an AGV does next ---------------------------------------------
     late_bind: bool = False         # choose destination once the cart is lifted
     stay_value: float = 20.0        # seconds saved by leaving a robot under a cart
+    pack_direct: float = 1e9        # finished carts further than this many seconds
+                                    # from pack-off queue beside it instead
+    pack_stay: float = 20.0         # the same while a cart is being packed
+    w_unpack: float = 0.0           # priority for clearing packed carts away
     w_unblock: float = 120.0        # priority for carts holding a pick slot
     w_wait: float = 0.1             # priority per second a cart has waited
     wait_closer: bool = True        # wait for a nearer robot about to be free

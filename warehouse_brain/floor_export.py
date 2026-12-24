@@ -136,6 +136,18 @@ def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
                 cross.append([names[a], names[b], m / 1000])
 
     blocks = _rings(len(track), edges)
+    for b in [b for b in blocks if b["max"] == 1]:       # a stub beside the loop:
+        for t in b["tiles"]:                             # treat it as slot entry
+            pre = [e for e in edges if e[1] == t]
+            if len(pre) == 1 and any(s["access"] == t for s in slots):
+                for s in slots:
+                    if s["access"] == t:
+                        s["access"], s["spur"] = pre[0][0], s["spur"] + pre[0][2]
+                    if s["exit"] == t:
+                        s["exit"] = next(e[1] for e in edges if e[0] == t)
+                edges = [e for e in edges if t not in e[:2]]
+                break
+    blocks = _rings(len(track), edges)
 
     # Nobody walks over the track, nor north of it (depot, pack-off, robots)
     barriers = set()

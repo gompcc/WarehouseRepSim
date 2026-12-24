@@ -18,8 +18,9 @@ from itertools import combinations
 from .layout import INF, Layout
 from .policy import Policy
 
-EMPTY, LOADING, LOADED, MOVING, PICKING, PACKING, PACKED = (
-    "empty", "loading", "loaded", "moving", "picking", "packing", "packed")
+EMPTY, LOADING, LOADED, MOVING, PICKING, FINISHED, PACKING, PACKED = (
+    "empty", "loading", "loaded", "moving", "picking", "finished", "packing",
+    "packed")
 
 
 class Line:
@@ -32,7 +33,8 @@ class Line:
 
 class CartState:
     __slots__ = ("id", "state", "slot", "dest", "eta", "agv_coming", "later",
-                 "open", "in_hand", "since", "kind_dest", "stops", "loaded_at")
+                 "open", "in_hand", "since", "kind_dest", "stops", "loaded_at", "touched",
+                 "full")
 
     def __init__(self, id, slot):
         self.id, self.state, self.slot = id, EMPTY, slot
@@ -43,6 +45,8 @@ class CartState:
         self.open: list[Line] = []    # lines at this stop nobody has taken
         self.in_hand = 0              # lines a picker is currently fetching
         self.since = 0.0              # when it entered this state
+        self.full = False             # has orders on it that are not packed yet
+        self.touched = 0.0            # when somebody last put a line in it
         self.kind_dest = None         # early-bound destination, if any
         self.stops = 0
         self.loaded_at = 0.0
@@ -123,7 +127,7 @@ class Controller:
 
     def cart_packed(self, cart: int, now: float) -> None:
         c = self.carts[cart]
-        c.state, c.since = PACKED, now
+        c.state, c.since, c.full = PACKED, now, False
 
     def slot_cleared(self, slot: int, now: float) -> None:
         """An AGV (with its cart, if carrying) has physically left a slot."""
@@ -159,11 +163,12 @@ class Controller:
         elif kind == "pack":
             c.state = PACKING
         else:                        # parked mid-route, or empty
-            c.state = LOADED if c.later else EMPTY
+            c.state = LOADED if c.later else FINISHED if c.full else EMPTY
 
     def lines_in_box(self, cart: int, n: int, now: float) -> None:
         c = self.carts[cart]
         c.in_hand -= n
+        c.touched = now
         self.lines_done += n
 
     def picker_free(self, picker: int, pt: int, now: float) -> None:
@@ -204,6 +209,7 @@ class Controller:
                 continue
             boxes = self._choose_orders()
             c.state, c.since, c.stops, c.loaded_at = LOADING, now, 0, now
+            c.full = True
             c.later = []
             for b, (oid, lines) in enumerate(boxes):
                 for sku, loc, qty in lines:
@@ -329,11 +335,24 @@ class Controller:
                     return (min(free, key=lambda s: (self.drive_s(c.slot, s), s)),
                             None, 0.0)
             return None
-        kind = {PICKING: "pack", LOADED: "pack", PACKED: "depot",
+        if c.state == PICKING:
+            # A pack-off position is taken from the moment a cart sets off, so
+            # long drives starve it: queue next door and go in when one clears.
+            free = self._free("pack", c.slot, now)
+            queue = sum(1 for x in self.carts.values() if x.state == FINISHED)
+            near = min(free, key=lambda s: (self.drive_s(c.slot, s), s), default=None)
+            park = self._free("park", c.slot, now) if p.pack_direct < 1e9 else []
+            if near is not None and len(free) > queue and (
+                    not park or self.drive_s(c.slot, near) <= p.pack_direct):
+                return near, None, 0.0
+            if park:
+                return min(park, key=lambda s: (self.drive_s(c.slot, s), s)), None, 0.0
+            return None
+        kind = {FINISHED: "pack", LOADED: "pack", PACKED: "depot",
                 EMPTY: "depot"}[c.state]
         free = self._free(kind, c.slot, now)
         if not free and c.state == PACKED and len(self._free("pack", c.slot, now)) <= 1:
-            free = self._free("park", c.slot, now)       # clear the pack-off
+            free = [] if p.pack_direct < 1e9 else self._free("park", c.slot, now)
             if not free:                                 # overflow: spare pick bays
                 free = self._free("pick", c.slot, now)
                 if len(free) < 10:
@@ -355,6 +374,8 @@ class Controller:
                 elif (p.precall > 0 and not c.open and c.agv_coming is None
                       and self.slot_agv[c.slot] is None):
                     ready.append((4, c.since, c))
+            elif c.state == FINISHED:
+                ready.append((0, c.since, c))
             elif c.state == PACKED:
                 ready.append((1, c.since, c))
             elif c.state == LOADED:
@@ -420,12 +441,12 @@ class Controller:
             elif c.state == PICKING:
                 keep[a.id] = max(0.0, p.stay_value - 8.0 * (3 * len(c.open) + c.in_hand))
             else:
-                keep[a.id] = p.stay_value
+                keep[a.id] = p.pack_stay if c.state in (FINISHED, PACKING, PACKED) else p.stay_value
         pairs = []
         for prio, since, c in calls:
             soon = min((max(0.0, a.free_at - now) + self.reach_s(a.free_slot, c.slot)
                         for a in busy), default=INF) if p.wait_closer else INF
-            gain = (p.w_unblock if prio == 0 else 0.0) + p.w_wait * (now - since)
+            gain = (p.w_unblock if prio == 0 else p.w_unpack if prio == 1 else 0.0) + p.w_wait * (now - since)
             for a in idle:
                 d = self.reach_s(a.slot, c.slot)
                 if keep[a.id] < INF and d <= soon + 10.0:
@@ -568,6 +589,8 @@ class Controller:
         for c, s, wait, lines in work:
             q = slot_pt[s]
             bonus = p.w_age * max(0.0, now - c.since) / 60.0
+            if not c.in_hand:
+                bonus += p.w_neglect * max(0.0, now - max(c.since, c.touched)) / 60.0
             for l in lines:
                 if l.id in used:
                     continue
@@ -610,6 +633,7 @@ class Controller:
         sp = p.walk_speed
         l0, c0, s0, q0, wait, bonus, worth = pool[i]
         route, drops = [l0.pt], [q0]                # stand points
+        units = l0.qty
         picked, by_cart = [l0], {c0.id: (s0, q0, [l0], c0)}
         if p.lines_per_trip > 1:
             near, home = D[l0.pt], D[q0]
@@ -623,6 +647,8 @@ class Controller:
                 legs = [(D[u], D[v], D[u][v]) for u, v in legs]
                 full = len(by_cart) >= p.carts_per_trip
                 for e in cand:
+                    if units + e[0].qty > p.units_per_trip:
+                        continue
                     x = e[0].pt
                     known = e[1].id in by_cart
                     if full and not known:
@@ -650,6 +676,7 @@ class Controller:
                 if t >= (max(walk / sp, wait) - bonus) / worth:
                     break
                 walk += add
+                units += e[0].qty
                 wait = max(wait, e[4])
                 bonus += e[5]
                 worth += e[6]

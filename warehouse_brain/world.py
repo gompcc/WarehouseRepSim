@@ -24,6 +24,7 @@ class Physics:
     walk_speed_sd: float = 0.13      # person to person
     leg_noise: float = 0.15          # walk to walk (lognormal sigma)
     handle_pick: float = 6.0         # find, scan location, take the units
+    handle_unit: float = 1.0         # each unit after the first
     handle_drop: float = 4.0         # scan the box, put the units in
     handle_noise: float = 0.35
     pause_every: float = 2700.0      # a chat or a glass of water
@@ -96,7 +97,8 @@ class World:
         self.left_pick = {}
 
         by = self.ctl.by_kind
-        homes = by["depot"] + by["park"] + by["pick"]
+        homes = by["depot"] + (by["pick"] + by["park"] if policy.pack_direct < 1e9
+                               else by["park"] + by["pick"])
         if carts > len(homes):
             raise ValueError("more carts than places to stand them")
         for i in range(carts):
@@ -203,7 +205,8 @@ class World:
         for l in trip.lines:
             t += self._walk_t(w, pt, l.pt)
             m += D[pt][l.pt]
-            h = ph.handle_pick * self._noise(ph.handle_noise)
+            h = (ph.handle_pick + ph.handle_unit * (l.qty - 1)
+                 ) * self._noise(ph.handle_noise)
             self.stats["handle"] += h
             t += h
             pt = l.pt
