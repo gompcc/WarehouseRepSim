@@ -22,8 +22,10 @@ class SlotDef:
     kind: str          # 'pick' | 'depot' | 'pack' | 'park'
     station: str       # e.g. 'S1' (empty for parking)
     cell: tuple        # (x, y) tile
-    access: int        # index of the track tile AGVs enter / leave by
-    spur: int          # tiles between the track tile and the slot
+    access: int        # index of the track tile AGVs enter from
+    spur: float        # metres from there into the slot
+    exit: int          # track tile they leave by (often further on)
+    spur_out: float
 
 
 class Layout:
@@ -36,11 +38,35 @@ class Layout:
         self.width, self.height = data["width"], data["height"]
         self.track = [tuple(c) for c in data["track"]]
         self.succ = [[] for _ in self.track]
-        for a, b in data["edges"]:
+        self.edge_m: dict[tuple, float] = {}      # (from, to) -> metres
+        for a, b, *length in data["edges"]:
             self.succ[a].append(b)
+            self.edge_m[a, b] = float(length[0]) if length else self.tile_m
         self.slots = [SlotDef(s["id"], s["kind"], s.get("station", ""),
-                              tuple(s["cell"]), s["access"], s["spur"])
+                              tuple(s["cell"]), s["access"], s["spur"],
+                              s.get("exit", s["access"]),
+                              s.get("spur_out", s["spur"]))
                       for s in data["slots"]]
+        # Slot-to-slot moves that never touch the track: [slot, slot, metres].
+        # "under": empty robots drive beneath parked carts, either way.
+        # "cross": straight over the track to the facing slot, laden or not.
+        n = len(self.track)
+        self.under: dict[tuple, float] = {}
+        self.cross: dict[tuple, float] = {}
+        for key, table in (("under", self.under), ("cross", self.cross)):
+            for a, b, m in data.get(key, []):
+                table[a, b] = table[b, a] = float(m)
+        # One graph for empty robots: tiles 0..n-1, then slots n..
+        self.empty_succ: list[list[tuple]] = [
+            [(b, self.edge_m[a, b]) for b in outs] for a, outs in enumerate(self.succ)
+        ] + [[(sl.exit, sl.spur_out)] for sl in self.slots]
+        for i, sl in enumerate(self.slots):
+            self.empty_succ[sl.access].append((n + i, sl.spur))
+        for (a, b), m in {**self.under, **self.cross}.items():
+            self.empty_succ[n + a].append((n + b, m))
+        # Tight rings: at most "max" robots inside, or they lock each other in
+        self.blocks = data.get("blocks", [])
+        self.block_of = {t: b for b in self.blocks for t in b["tiles"]}
         self.racks = {tuple(c) for c in data["racks"]}
         self.barriers = {tuple(c) for c in data.get("barriers", [])}
         self.crossings = {tuple(c) for c in data.get("crossings", [])}
@@ -48,6 +74,7 @@ class Layout:
         self.locations = data["locations"]
         self.stations = sorted({s.station for s in self.slots if s.kind == "pick"})
         self._build_track()
+        self._build_drive()
         self._build_walk()
 
     # A layout never changes during a run: sharing it makes cloning a
@@ -63,23 +90,115 @@ class Layout:
             for b in outs:
                 pred[b].append(a)
         self.nxt: dict[int, list[int]] = {}     # dest -> next hop per tile
-        self.hops: dict[int, list[int]] = {}    # dest -> hops per tile
-        for dest in {s.access for s in self.slots}:
+        self.track_m: dict[int, list[float]] = {}   # dest -> metres per tile
+        for dest in sorted({s.access for s in self.slots}):
             dist, nxt = [INF] * n, [-1] * n
-            dist[dest] = 0
-            q = deque([dest])
-            while q:
-                b = q.popleft()
+            dist[dest] = 0.0
+            heap = [(0.0, dest)]
+            while heap:
+                d, b = heapq.heappop(heap)
+                if d > dist[b]:
+                    continue
                 for a in pred[b]:
-                    if dist[a] == INF:
-                        dist[a] = dist[b] + 1
-                        nxt[a] = b
-                        q.append(a)
+                    nd = d + self.edge_m[a, b]
+                    if nd < dist[a] - 1e-9:
+                        dist[a], nxt[a] = nd, b
+                        heapq.heappush(heap, (nd, a))
             # Next hop from the destination itself = start of a full lap,
             # used when an AGV must go round again because a slot is taken.
             outs = [o for o in self.succ[dest] if dist[o] < INF]
-            nxt[dest] = min(outs, key=lambda o: dist[o]) if outs else -1
-            self.nxt[dest], self.hops[dest] = nxt, dist
+            nxt[dest] = min(outs, key=lambda o: dist[o] + self.edge_m[dest, o]
+                            ) if outs else -1
+            self.nxt[dest], self.track_m[dest] = nxt, dist
+
+    def _build_drive(self) -> None:
+        """Slot-to-slot driving distances, laden and empty: [from][to] metres."""
+        n, S = len(self.track), self.slots
+        self.laden_m = [[
+            0.0 if i == j else self.cross.get((i, j)) or
+            a.spur_out + self.track_m[b.access][a.exit] + b.spur
+            for j, b in enumerate(S)] for i, a in enumerate(S)]
+        self.empty_m, self.empty_prev = [], []
+        for i in range(len(S)):
+            dist, prev = self.empty_route(n + i)
+            self.empty_prev.append(prev)
+            self.empty_m.append([dist[n + j] for j in range(len(S))])
+
+    def empty_route(self, src: int, blocked=()) -> tuple[list, list]:
+        """Shortest empty drives from node *src*, avoiding *blocked* slots."""
+        n = len(self.track)
+        size = len(self.empty_succ)
+        dist, prev = [INF] * size, [-1] * size
+        dist[src] = 0.0
+        heap = [(0.0, src)]
+        while heap:
+            d, a = heapq.heappop(heap)
+            if d > dist[a]:
+                continue
+            for b, m in self.empty_succ[a]:
+                if d + m < dist[b] - 1e-9 and not (b >= n and b - n in blocked):
+                    dist[b], prev[b] = d + m, a
+                    heapq.heappush(heap, (d + m, b))
+        return dist, prev
+
+    def empty_path(self, node: int, dst: int, blocked=()) -> list[int]:
+        """Nodes after *node* (tiles, or len(track)+slot) up to slot dst."""
+        n = len(self.track)
+
+        def walk_back(prev):
+            out, c = [], n + dst
+            while c >= 0 and c != node:
+                out.append(c)
+                c = prev[c]
+            return out[::-1]
+        if node >= n:
+            path = walk_back(self.empty_prev[node - n])
+            if not any(b >= n and b - n in blocked for b in path[:-1]):
+                return path
+        return walk_back(self.empty_route(node, set(blocked) - {dst})[1])
+
+    def track_path(self, node: int, dst: int) -> list[int]:
+        """The same, keeping to the track until the slot itself."""
+        n, acc = len(self.track), self.slots[dst].access
+        path = [self.slots[node - n].exit] if node >= n else []
+        here = path[-1] if path else node
+        while here != acc:
+            here = self.nxt[acc][here]
+            path.append(here)
+        return path + [n + dst]
+
+    def laden_path(self, src: int, dst: int) -> list[int]:
+        n, a, b = len(self.track), self.slots[src], self.slots[dst]
+        if (src, dst) in self.cross:             # over to the facing slot, but
+            return [b.access, n + dst]           # queue for it where all do
+        path = [a.exit]
+        while path[-1] != b.access:
+            path.append(self.nxt[b.access][path[-1]])
+        return path + [n + dst]
+
+    def lap(self, dst: int) -> list[int]:
+        """From a slot's entry tile, once round the loop and back into it."""
+        acc = self.slots[dst].access
+        path = [self.nxt[acc][acc]]
+        while path[-1] != acc:
+            path.append(self.nxt[acc][path[-1]])
+        return path + [len(self.track) + dst]
+
+    def leg_m(self, a: int, b: int) -> float:
+        """Metres between two neighbouring nodes of a path."""
+        n = len(self.track)
+        if a < n and b < n:
+            return self.edge_m[a, b]
+        if a < n:
+            return self.slots[b - n].spur
+        if b < n:                                # 1 m: stepping across
+            sl = self.slots[a - n]
+            return sl.spur_out if b == sl.exit else 1.0
+        return self.under.get((a - n, b - n)) or self.cross[a - n, b - n]
+
+    def node_cell(self, node: int) -> tuple:
+        n = len(self.track)
+        return self.track[node] if node < n else self.slots[node - n].cell
 
     # -- walking -----------------------------------------------------------
     def _build_walk(self) -> None:
@@ -164,7 +283,7 @@ class Layout:
                 out.append(f"no '{kind}' slots")
         for a in self.slots:
             for b in self.slots:
-                if a.access != b.access and self.hops[b.access][a.access] >= INF:
+                if a is not b and self.track_m[b.access][a.exit] >= INF:
                     out.append(f"AGV cannot drive {a.id} -> {b.id}")
         served = {self.zone_of_pt[self.slot_pt[i]] for i in pick}
         for l, p in zip(self.locations, self.loc_pt):

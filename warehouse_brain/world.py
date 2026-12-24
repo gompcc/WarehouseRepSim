@@ -47,12 +47,13 @@ class Physics:
 
 
 class Agv:
-    __slots__ = ("id", "slot", "tile", "cart", "dest", "dirn", "wait_from",
-                 "next_stall", "phase")
+    __slots__ = ("id", "slot", "cart", "dest", "dirn", "wait_from",
+                 "next_stall", "phase", "path", "node")
 
     def __init__(self, id, slot):
-        self.id, self.slot, self.tile, self.cart = id, slot, None, None
+        self.id, self.slot, self.cart = id, slot, None
         self.dest, self.dirn, self.wait_from, self.phase = None, None, None, "idle"
+        self.path, self.node = [], None      # nodes still to visit; where it is
         self.next_stall = 0.0
 
 
@@ -79,8 +80,9 @@ class World:
         self.rec = recorder
         self.orders, self.next_order = _Shared(orders), 0
         n = len(layout.slots)
-        self.tile_occ = [None] * len(layout.track)
-        self.tile_q = [deque() for _ in layout.track]
+        self.n_track = len(layout.track)
+        self.tile_occ = [None] * (self.n_track + n)      # tiles, then slots
+        self.tile_q = [deque() for _ in self.tile_occ]
         self.slot_cart, self.slot_agv = [None] * n, [None] * n
         self.waiting_for: dict[int, list] = {}
         self.go_rounds = 0
@@ -106,6 +108,8 @@ class World:
         for a in self.agvs:
             a.next_stall = self.rng.expovariate(1 / physics.stall_every)
             self.slot_agv[a.slot] = a.id
+            a.node = self.n_track + a.slot
+            self.tile_occ[a.node] = a
             self.ctl.add_agv(a.id, a.slot)
         staffing = staffing or staff_zones(layout, orders, pickers)
         self.staffing = staffing
@@ -180,7 +184,7 @@ class World:
         a = self.agvs[agv]
         assert a.phase == "idle" and a.dest is None, "robot already has a mission"
         a.dest, a.phase = slot, "to_cart"
-        self._leave_slot(a)
+        self._depart(a)
 
     def _do_carry(self, agv, cart, slot):
         a = self.agvs[agv]
@@ -281,102 +285,133 @@ class World:
     # -- AGVs ----------------------------------------------------------------
     def _lifted(self, a, cart):
         a.cart = cart
-        self._leave_slot(a)
+        self._depart(a)
         return False
 
-    def _claim(self, a, tile) -> bool:
-        """Take a track tile, or queue for it (one robot per tile)."""
-        if self.tile_occ[tile] is None:
-            self.tile_occ[tile] = a
-            return True
-        self.tile_q[tile].append(a)
-        a.wait_from = self.now
-        return False
+    def _depart(self, a):
+        """Plan the route and set off. Laden robots keep to the one-way track;
+        empty ones may also pass under parked carts."""
+        lay = self.layout
+        a.path = (lay.laden_path(a.slot, a.dest) if a.cart is not None else
+                  lay.empty_path(a.node, a.dest, self._busy_slots()))
+        self._next_node(a)
 
-    def _release(self, tile):
-        q = self.tile_q[tile]
-        if not q:
-            self.tile_occ[tile] = None
-            return
-        a = q.popleft()
-        self.tile_occ[tile] = a
-        self.stats["blocked"] += self.now - a.wait_from
-        a.wait_from = None
-        if a.tile is None:
-            self._back_out(a, tile)
-        else:
-            self._roll(a, tile)
+    def _busy_slots(self):
+        return {i for i, x in enumerate(self.tile_occ[self.n_track:]) if x is not None}
 
-    def _leave_slot(self, a):
-        tile = self.layout.slots[a.slot].access
-        if self._claim(a, tile):
-            self._back_out(a, tile)
+    def _lock_row(self, a) -> bool:
+        """An empty robot about to drive under carts locks the whole stretch,
+        and only once it is right beside it: two robots never meet head on,
+        and nobody on the track waits for a robot that is stuck behind them."""
+        n, lay = self.n_track, self.layout
 
-    def _back_out(self, a, tile):
-        t = self.layout.slots[a.slot].spur * self.ph.agv_tile_s + self.ph.turn_s
-        t += self._stall(a)
-        self.stats["drive"] += t
-        if self.rec:
-            self.rec.agv(self, a, self.layout.track[tile], t)
-        self.at(t, "on_track", a, tile)
-
-    def _on_track(self, a, tile):
-        s = a.slot
-        a.slot, a.tile, a.dirn = None, tile, None
-        self.slot_agv[s] = None
-        if a.cart is not None:
-            self.slot_cart[s] = None
-        self.ctl.slot_cleared(s, self.now)
-        self._next_tile(a)
+        def row():
+            out = []
+            for k in a.path:
+                if k < n:
+                    break
+                out.append(k)
+            return out
+        free = lambda ks: all(self.tile_occ[k] in (None, a) for k in ks)
+        if not free(row()):
+            a.path = lay.empty_path(a.node, a.dest, self._busy_slots())
+            if not free(row()):                  # its own destination is busy
+                a.path = lay.track_path(a.node, a.dest)
+        ks = row()
+        if ks and not free(ks):
+            return a.node < n                    # queue at the slot's own entry
+        for k in ks:
+            self.tile_occ[k] = a
         return True
 
-    def _next_tile(self, a):
-        lay, d = self.layout, a.dest
-        acc = lay.slots[d].access
-        if a.tile == acc:
-            if self.slot_agv[d] is None and (a.cart is None or self.slot_cart[d] is None):
-                self.slot_agv[d] = a.id
-                t = lay.slots[d].spur * self.ph.agv_tile_s + self.ph.turn_s
-                self.stats["drive"] += t
-                if self.rec:
-                    self.rec.agv(self, a, lay.slots[d].cell, t)
-                self.at(t, "in_slot", a)
-                return
-            self.go_rounds += 1               # slot still taken: do a full lap
-        nxt = lay.nxt[acc][a.tile]
-        if self._claim(a, nxt):
-            self._roll(a, nxt)
+    def _release(self, node):
+        q = self.tile_q[node]
+        if not q:
+            self.tile_occ[node] = None
+            return
+        a = q.popleft()
+        self.tile_occ[node] = a
+        self.stats["blocked"] += self.now - a.wait_from
+        a.wait_from = None
+        self._roll(a, node)
 
-    def _roll(self, a, tile):
-        x, y = self.layout.track[a.tile]
-        u, v = self.layout.track[tile]
-        dirn = (u - x, v - y)
-        t = self.ph.agv_tile_s
-        if a.dirn is not None and dirn != a.dirn:
+    def _next_node(self, a):
+        """Take the next node on the route, or queue for it."""
+        n = self.n_track
+        if a.cart is None and a.path[0] >= n and self.tile_occ[a.path[0]] is not a:
+            if not self._lock_row(a):
+                self.at(3.0, "retry", a)
+                return
+        node = a.path[0]
+        if node >= n and self.tile_occ[node] is not a:
+            holder = self.tile_occ[node]
+            parked = holder is not None and holder.slot == node - n
+            if a.node < n and (parked or (a.cart is not None and
+                                          self.slot_cart[node - n] is not None)):
+                self.go_rounds += 1           # slot still taken: do a full lap
+                a.path = self.layout.lap(a.dest)
+                node = a.path[0]
+        ring = self.layout.block_of.get(node)
+        if ring and self.layout.block_of.get(a.node) is not ring and (
+                self.tile_occ[node] is not None or
+                sum(self.tile_occ[t] is not None for t in ring["tiles"]) >= ring["max"]):
+            self.stats["blocked"] += 1.0
+            self.at(1.0, "retry", a)              # hold outside the ring
+            return
+        if self.tile_occ[node] is None or self.tile_occ[node] is a:
+            self.tile_occ[node] = a
+            self._roll(a, node)
+        else:
+            self.tile_q[node].append(a)
+            a.wait_from = self.now
+
+    def _retry(self, a, _):
+        self._next_node(a)
+        return False
+
+    def _roll(self, a, node):
+        lay, n = self.layout, self.n_track
+        m = lay.leg_m(a.node, node)
+        x, y = lay.node_cell(a.node)
+        u, v = lay.node_cell(node)
+        size = math.hypot(u - x, v - y) or 1.0
+        dirn = ((u - x) / size, (v - y) / size)
+        t = m * self.ph.agv_tile_s
+        if (a.node >= n) != (node >= n):          # swinging in or out of a slot
+            t += self.ph.turn_s
+            dirn = None
+        elif a.dirn and dirn[0] * a.dirn[0] + dirn[1] * a.dirn[1] < 0.5:
             t += self.ph.turn_s
         a.dirn = dirn
         t += self._stall(a)
         self.stats["drive"] += t
-        self.stats["laden" if a.cart is not None else "empty"] += 1
+        self.stats["laden" if a.cart is not None else "empty"] += m
         if self.rec:
             self.rec.agv(self, a, (u, v), t)
-        self.at(t, "rolled", a, tile)
+        self.at(t, "rolled", a, node)
 
-    def _rolled(self, a, tile):
-        old, a.tile = a.tile, tile
+    def _rolled(self, a, node):
+        old, a.node = a.node, node
+        a.path.pop(0)
+        tell = False
+        if a.slot is not None:                    # clear of the slot it stood in
+            s, a.slot, tell = a.slot, None, True
+            self.slot_agv[s] = None
+            if a.cart is not None:
+                self.slot_cart[s] = None
+            self.ctl.slot_cleared(s, self.now)
         self._release(old)
-        self._next_tile(a)
-        return False
-
-    def _in_slot(self, a, _):
-        old, a.tile, a.slot, a.dest = a.tile, None, a.dest, None
-        self._release(old)
+        if a.path:
+            self._next_node(a)
+            return tell
+        a.slot, a.dest = a.dest, None
+        self.slot_agv[a.slot] = a.id
         if a.cart is None:
             a.phase = "idle"
             self.ctl.agv_arrived(a.id, a.slot, self.now)
             return True
         self.at(self.ph.lift_s, "lowered", a)
-        return False
+        return tell
 
     def _lowered(self, a, _):
         cart, a.cart, a.phase = a.cart, None, "idle"

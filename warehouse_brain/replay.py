@@ -28,7 +28,7 @@ class Recorder:
         if not self._in(w.now):
             return
         track = self.agvs.setdefault(a.id, [])
-        here = w.layout.track[a.tile] if a.tile is not None else w.layout.slots[a.slot].cell
+        here = w.layout.node_cell(a.node)
         load = -1 if a.cart is None else a.cart
         t0, t1 = round(w.now - self.a, 1), round(w.now + dt - self.a, 1)
         if len(track) > 1:            # extend a straight, unbroken run

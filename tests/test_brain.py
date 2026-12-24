@@ -37,7 +37,7 @@ def test_layout_is_usable_and_round_trips(lay, tmp_path):
     assert lay.n_zones == 3                      # west, central, east
     lay.to_json(tmp_path / "l.json")
     again = Layout.from_json(tmp_path / "l.json")
-    assert again.dist == lay.dist and again.hops == lay.hops
+    assert again.dist == lay.dist and again.track_m == lay.track_m
 
 
 def test_pickers_cannot_cross_unless_crossings_exist(lay):
@@ -83,7 +83,7 @@ def test_controller_and_floor_agree_on_where_everything_is(lay, orders):
         w.run(t)
         assert w.slot_cart == w.ctl.slot_cart
         on_track = [a.id for a in w.agvs if a.slot is None]
-        tiles = [a.tile for a in w.agvs if a.slot is None]
+        tiles = [a.node for a in w.agvs if a.slot is None]
         assert len(tiles) == len(set(tiles)), "two robots on one tile"
         assert sorted(on_track + [a for a in w.slot_agv if a is not None
                                   and w.agvs[a].slot is not None]) == sorted(

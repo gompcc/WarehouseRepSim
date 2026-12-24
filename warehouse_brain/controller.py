@@ -257,10 +257,12 @@ class Controller:
         return False
 
     def drive_s(self, a: int, b: int) -> float:
-        """Expected AGV seconds from slot a to slot b (excluding lift/lower)."""
-        A, B = self.layout.slots[a], self.layout.slots[b]
-        return (self.layout.hops[B.access][A.access] + A.spur + B.spur
-                ) * self.p.agv_tile_s + 4.0
+        """Expected seconds to carry a cart from slot a to b (no lift/lower)."""
+        return self.layout.laden_m[a][b] * self.p.agv_tile_s + 4.0
+
+    def reach_s(self, a: int, b: int) -> float:
+        """Expected seconds for an empty robot: it may pass under carts."""
+        return self.layout.empty_m[a][b] * self.p.agv_tile_s + 4.0
 
     def _free(self, kind, src, now):
         lift = self.p.lift_s
@@ -332,6 +334,10 @@ class Controller:
         free = self._free(kind, c.slot, now)
         if not free and c.state == PACKED and len(self._free("pack", c.slot, now)) <= 1:
             free = self._free("park", c.slot, now)       # clear the pack-off
+            if not free:                                 # overflow: spare pick bays
+                free = self._free("pick", c.slot, now)
+                if len(free) < 10:
+                    free = []
         if not free:
             return None
         return min(free, key=lambda s: (self.drive_s(c.slot, s), s)), None, 0.0
@@ -341,9 +347,8 @@ class Controller:
         ready = []
         floor = 0
         for c in self.carts.values():
-            if c.state == PICKING or (c.state == MOVING and c.dest is not None
-                                      and lay.slots[c.dest].kind == "pick"):
-                floor += 1
+            if c.open or c.in_hand or (c.later and c.state in (PICKING, MOVING)):
+                floor += 1               # finished carts must not hold up new work
             if c.state == PICKING:
                 if not c.open and c.in_hand == 0:
                     ready.append((0, c.since, c))
@@ -418,11 +423,11 @@ class Controller:
                 keep[a.id] = p.stay_value
         pairs = []
         for prio, since, c in calls:
-            soon = min((max(0.0, a.free_at - now) + self.drive_s(a.free_slot, c.slot)
+            soon = min((max(0.0, a.free_at - now) + self.reach_s(a.free_slot, c.slot)
                         for a in busy), default=INF) if p.wait_closer else INF
             gain = (p.w_unblock if prio == 0 else 0.0) + p.w_wait * (now - since)
             for a in idle:
-                d = self.drive_s(a.slot, c.slot)
+                d = self.reach_s(a.slot, c.slot)
                 if keep[a.id] < INF and d <= soon + 10.0:
                     pairs.append((d + keep[a.id] - gain, c.id, a.id, c, a))
         pairs.sort(key=lambda x: x[:3])
@@ -446,11 +451,11 @@ class Controller:
         free = [a for a in idle if not a.busy and self.slot_cart[a.slot] is None]
         if not free:
             return
-        a = min(free, key=lambda a: (self.drive_s(a.slot, c.slot), a.id))
+        a = min(free, key=lambda a: (self.reach_s(a.slot, c.slot), a.id))
         expected = max((k.since + k.trip.seconds for k in self.pickers.values()
                         if k.trip and any(d[0] == c.id for d in k.trip.drops)),
                        default=now)
-        if expected - now <= self.drive_s(a.slot, c.slot) + self.p.precall:
+        if expected - now <= self.reach_s(a.slot, c.slot) + self.p.precall:
             self._call(a, c, out)
 
     def _call(self, a, c, out):

@@ -13,7 +13,13 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 
 ## Fixed constraints
 - A robot move is irrevocable, and goes only to a slot that is already empty.
-- Pickers cannot cross the track (so three walking zones).
+- **Safety: pickers never cross or step on the track.** On the real map this gives two
+  walking zones: the bank enclosed by the loop, and everything outside it, joined
+  round the south end (owner's rule 2026-07-15; still to be confirmed as safe).
+- RCS (owner, 24 Dec): a job cannot be changed or cancelled once running. The link is
+  partly improvised: robot error codes are **read off the screen, not returned by the
+  API**. Treat faults as late or missed: detect trouble from missing progress as well.
+- Empty robots drive under parked carts both ways; laden robots only one way round.
 - Stock is scattered; do not assume the warehouse can be re-slotted.
 - Plans must survive chats, water breaks and varying walking speeds.
 
@@ -41,6 +47,8 @@ Map distances, product locations, orders (synthetic, 6.7 lines), walking 1.3 m/s
 handling 10 s a line, 3 boxes a cart, pauses, robot speed 1 m/s, 5-year robot life.
 
 ## Open items
+- [ ] Owner: photos and video (mentioned twice, never arrived in the session).
+- [ ] The repository is PUBLIC: live floor data stays in `data/private/` (gitignored).
 - [ ] Owner: exact map, order list, product locations, floor photos or video.
 - [ ] Owner: today's real picks per person-hour, trolley size, boxes per cart.
 - [ ] Owner: RCS / middleware interface document. `HikRcs` is an unverified template.

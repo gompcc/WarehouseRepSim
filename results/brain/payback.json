@@ -1,0 +1,21 @@
+{
+ "robots_bought": 21,
+ "capital": 221400.0,
+ "kit_pence": 1.290118577075099,
+ "3 boxes, fifo": {
+  "cash_saving_per_year": 142721.10310580622,
+  "payback_years": 1.551277247597121
+ },
+ "3 boxes, matched": {
+  "cash_saving_per_year": 106698.02730112225,
+  "payback_years": 2.075014933267387
+ },
+ "6 boxes, fifo": {
+  "cash_saving_per_year": -20924.23759318695,
+  "payback_years": null
+ },
+ "6 boxes, matched": {
+  "cash_saving_per_year": -55642.05998613698,
+  "payback_years": null
+ }
+}
