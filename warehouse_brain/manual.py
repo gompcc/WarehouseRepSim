@@ -36,29 +36,38 @@ def route(D, start, stops, end):
 def manual(s: Scenario, costs: Costs = Costs(), batching: str = "fifo",
            boxes: int = 3, tours: int = 250, handover_s: float = 40.0) -> dict:
     """Lines per person-hour and pence per pick for trolley picking."""
-    lay = layout_for("no_track")
+    lay = layout_for(s.layout + ":no_track" if s.layout.endswith(".json") else "no_track")
     D, ph = lay.dist, s.physics
-    orders = s.demand.orders(lay, 12 * boxes * tours + 2000, s.seed)
+    orders = s.demand.orders(lay, 40 * boxes * tours + 4000, s.seed)
     depot = lay.slot_pt[next(i for i, x in enumerate(lay.slots) if x.kind == "depot")]
     pack = lay.slot_pt[next(i for i, x in enumerate(lay.slots) if x.kind == "pack")]
-    pool, metres, lines = orders[:66], 0.0, 0
+    pool, metres, lines, units = orders[:66], 0.0, 0, 0
     nxt = 66
     for _ in range(tours):
-        pts = [lay.loc_pt[l[1]] for l in pool.pop(0)]
+        first = pool.pop(0)
+        units += sum(l[2] for l in first)
+        pts = [lay.loc_pt[l[1]] for l in first]
         for _ in range(boxes - 1):
             i = 0
             if batching == "matched":      # the order that adds least walking
                 near = lambda o: sum(min(D[lay.loc_pt[l[1]]][p] for p in pts)
                                      for l in o) / len(o)
                 i = min(range(min(60, len(pool))), key=lambda k: near(pool[k]))
-            pts += [lay.loc_pt[l[1]] for l in pool.pop(i)]
+            more = pool.pop(i)
+            units += sum(l[2] for l in more)
+            pts += [lay.loc_pt[l[1]] for l in more]
         while len(pool) < 66:
             pool.append(orders[nxt])
             nxt += 1
         metres += route(D, depot, pts, pack) + D[pack][depot]
         lines += len(pts)
     secs = (metres / ph.walk_speed + lines * (ph.handle_pick + ph.handle_drop)
+            + (units - lines) * ph.handle_unit
             + tours * handover_s) * (1 + ph.pause_mean / ph.pause_every)
     rate = lines / secs * 3600
-    return {"per_picker_hour": rate, "metres_per_line": metres / lines,
+    # Quotable: paid breaks, plus the loading and unloading others do for them
+    gross = costs.shift_h / (costs.shift_h - costs.paid_break_min / 60.0)
+    others = tours * max(0.0, costs.station_s_per_cart - handover_s)
+    return {"per_picker_hour": rate,
+            "all_in_pence": 100 * costs.labour_hour * gross * (secs + others) / 3600 / lines, "metres_per_line": metres / lines,
             "pence": 100 * costs.labour_hour / rate, "lines_per_tour": lines / tours}

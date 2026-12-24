@@ -17,39 +17,48 @@ from warehouse_brain.demand import DemandModel
 from warehouse_brain.economics import Costs
 from warehouse_brain.manual import manual
 from warehouse_brain.policy import BASELINE, Policy
-from warehouse_brain.runner import (RECOMMENDED, Scenario, compare, full_day,
-                                    layout_for, paired, pmap, show, simulate)
+from warehouse_brain.flow import FlowWorld
+from warehouse_brain.runner import (ONE_SHIFT, RECOMMENDED, TWO_SHIFTS, compare,
+                                    full_day, layout_for, paired, pmap, show)
 from warehouse_brain.world import Physics, World
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                    "results", "brain")
 P = RECOMMENDED.policy
 R = RECOMMENDED.but(warmup_h=0.5, hours=2.0)
-TODAY = R.but(layout="base", staffing=None)          # the map as drawn
+ONE = ONE_SHIFT.but(warmup_h=0.5, hours=2.0)
+BIG_ORDERS = DemandModel(lines_mean=22.0, lines_sd=9.0, lines_max=60)  # 66 a cart
+
+
+def _days(arms, seeds=(11, 12, 13), keep=("finish_h", "clock_h", "paid_h", "pence",
+          "all_in_pence", "pick_labour", "station_labour", "equipment")):
+    r = pmap(full_day, [s.but(seed=k) for s in arms.values() for k in seeds])
+    n = len(seeds)
+    return {name: {**{m: st.mean(x[m] for x in r[i * n:(i + 1) * n]) for m in keep},
+                   "latest_clock_h": max(x["clock_h"] for x in r[i * n:(i + 1) * n])}
+            for i, name in enumerate(arms)}
 
 
 def fleet():
-    """Pickers x robots: cheapest way to pick 20,000 lines a day."""
-    arms = {f"{p}p {a}a": R.but(pickers=p, agvs=a, carts=round(2.5 * p) + 8, staffing=None)
-            for p in (10, 12, 14, 16, 18, 20) for a in (10, 14, 18, 22)}
-    return compare(arms, (1, 2))
+    """Which crew and fleet picks 20,000 lines cheapest, in whole half shifts?"""
+    return _days({f"{z[0]}+{z[1]} pickers, {a} robots": R.but(
+        pickers=sum(z), staffing=z, agvs=a, carts=c) for z, a, c in (
+        ((3, 5), 9, 28), ((3, 6), 9, 30), ((4, 6), 11, 32), ((4, 7), 9, 30),
+        ((4, 7), 12, 34), ((4, 7), 14, 36), ((4, 8), 13, 36), ((5, 7), 13, 36),
+        ((6, 11), 20, 48))}, (11, 12))
 
 
 def ladder():
     """From simple rules to the recommendation, one change at a time."""
-    base = TODAY.but(policy=BASELINE, pickers=16, agvs=22, carts=30)
     p1 = P.but(lines_per_trip=1)
-    big = dict(pickers=16, agvs=22, carts=38)
+    big = R.but(pickers=16, staffing=(6, 10), agvs=18, carts=44)
     return compare({
-        "Simple rules, map as drawn": base,
-        "+ decision engine": TODAY.but(policy=p1, **big),
-        "+ 4 lines per walk": TODAY.but(policy=p1.but(lines_per_trip=4), **big),
-        "+ 6 lines per walk": TODAY.but(policy=P, **big),
-        "+ 8 pack-off positions": TODAY.but(policy=P, layout="pack8", **big),
-        "+ pick from facing bays": TODAY.but(policy=P, layout="pack8+more_slots",
-                                             pickers=16, agvs=22, carts=48),
-        "+ right-sized fleet": R,
-    }, (1, 2, 3, 4))
+        "Simple rules, one line a walk": big.but(policy=BASELINE),
+        "+ decision engine": big.but(policy=p1),
+        "+ 3 lines a walk": big.but(policy=P.but(lines_per_trip=3)),
+        "+ 6 lines a walk": big,
+        "without the pack-off queue": big.but(policy=P.but(pack_direct=1e9)),
+    }, (1, 2, 3))
 
 
 def ablation():
@@ -63,7 +72,8 @@ def ablation():
         "nearest robot, first come": dict(stay_value=0, w_unblock=0, w_wait=0,
                                           wait_closer=False, precall=0.0),
         "nearest-first walks": dict(far_value=0.0, seeds=1),
-        "no parking when stuck": dict(park_after=1e9),
+        "no queue beside pack-off": dict(pack_direct=1e9),
+        "ignore neglected carts": dict(w_neglect=0.0),
         "choose stop at lift": dict(late_bind=True),
     }.items()}}, (1, 2, 3, 4))
 
@@ -78,11 +88,11 @@ def rcs():
     """What does 'never send to an occupied slot' cost?"""
     pred = P.but(rcs_mode="predict")
     out = {}
-    for name, sc in {"recommended": R, "map as drawn": TODAY.but(pickers=16, agvs=22, carts=38)}.items():
+    for name, sc in {"recommended": R, "one shift": ONE}.items():
         out[f"{name}: strict"] = sc
         out[f"{name}: predictive, 10 s margin"] = sc.but(policy=pred)
         out[f"{name}: predictive, no margin"] = sc.but(policy=pred.but(predict_margin=0.0))
-    return compare(out, tuple(range(1, 9)))
+    return compare(out, tuple(range(1, 7)))
 
 
 def horizon():
@@ -151,63 +161,98 @@ def sensitivity():
             "interruptions doubled": phy(pause_every=1350.0),
             "robot stalls x4": phy(stall_every=3600.0),
             "2 boxes a cart": R.but(policy=P.but(boxes_per_cart=2)),
-            "4 boxes a cart": R.but(policy=P.but(boxes_per_cart=4)),
-            "4 lines an order": R.but(demand=DemandModel(lines_mean=4.0, lines_sd=3.0)),
-            "10 lines an order": R.but(demand=DemandModel(lines_mean=10.0, lines_sd=6.0)),
+            "66 lines a cart": R.but(demand=BIG_ORDERS),
+            "8 lines a walk": R.but(policy=P.but(lines_per_trip=8)),
+            "3 units a line": R.but(demand=DemandModel(qty_mean=3.0)),
             "80/20 demand": R.but(demand=DemandModel(popularity="pareto")),
-            "80/20, hot stock by track": R.but(demand=DemandModel(popularity="pareto", slotting="near_track")),
-            "pickers may cross": R.but(layout=R.layout + "+crossings", staffing=None,
-                                       policy=P.but(stop_cost=60.0))}
+            "80/20, hot stock by track": R.but(demand=DemandModel(
+                popularity="pareto", slotting="near_track"))}
+    return compare(arms, (1, 2, 3))
+
+
+def site():
+    """What the unknowns about the building are worth (needs the raw export)."""
+    raw, graph = os.environ.get("FLOOR_EXPORT"), os.environ.get("FLOOR_GRAPH")
+    if not raw:
+        return {"skipped": "set FLOOR_EXPORT and FLOOR_GRAPH"}
+    from warehouse_brain.floor_export import build
+    e, g = json.load(open(raw)), json.load(open(graph))
+    arms = {"base": R}
+    for name, kw in {"aisles half as long": dict(pitch=0.2), "aisles 50% longer": dict(pitch=0.6),
+                     "aisles open at both ends": dict(open_ends=True),
+                     "far aisles included": dict(far_aisles=True)}.items():
+        path = os.path.join("data", "private", name.replace(" ", "_").replace("%", "") + ".json")
+        build(e, g, **kw).to_json(path)
+        arms[name] = R.but(layout=path)
     return compare(arms, (1, 2, 3))
 
 
 def human():
     """Today's model: people with trolleys, same map, orders and pace."""
     out = {}
-    for b in (3, 6):
-        for how in ("fifo", "matched"):
-            r = [manual(Scenario(seed=s), batching=how, boxes=b, tours=60) for s in (1, 2, 3)]
-            out[f"{b} boxes, {how}"] = {k: st.mean(x[k] for x in r) for k in r[0]}
+    for name, dem in (("", R.demand), (", 66 lines", BIG_ORDERS)):
+        for b, how in ((3, "fifo"), (3, "matched"), (6, "matched")):
+            r = [manual(R.but(seed=s, demand=dem), batching=how, boxes=b, tours=40)
+                 for s in (1, 2, 3)]
+            out[f"{b} boxes, {how}{name}"] = {k: st.mean(x[k] for x in r) for k in r[0]}
     return out
 
 
 def day():
     """20,000 lines from a cold start to the last box packed."""
-    runs = pmap(full_day, [RECOMMENDED.but(seed=s) for s in range(11, 19)])
-    return {"runs": [{k: v for k, v in r.items()} for r in runs],
-            "finish_h": [min(r["finish_h"] for r in runs), st.mean(r["finish_h"] for r in runs),
-                         max(r["finish_h"] for r in runs)],
-            "pence": st.mean(r["pence"] for r in runs)}
+    return _days({"recommended": RECOMMENDED, "one shift": ONE_SHIFT, "two shifts": TWO_SHIFTS}, tuple(range(11, 16)))
 
 
 def options():
-    """Full 20,000-line days for the set-ups the report compares."""
-    arms = {"recommended": RECOMMENDED,
-            "14 pickers, 21 robots": RECOMMENDED.but(pickers=14, agvs=21, carts=43),
-            "map as drawn": RECOMMENDED.but(layout="base"),
-            "4 lines a walk": RECOMMENDED.but(policy=P.but(lines_per_trip=4)),
-            "1 line a walk": RECOMMENDED.but(policy=P.but(lines_per_trip=1)),
-            "13,000 lines": RECOMMENDED.but(daily_lines=13_000)}
-    jobs = [s.but(seed=k) for s in arms.values() for k in (11, 12, 13)]
-    r = pmap(full_day, jobs)
-    return {n: {m: st.mean(x[m] for x in r[i * 3:i * 3 + 3]) for m in ("finish_h", "pence")}
-            for i, n in enumerate(arms)}
+    """Full days for the set-ups the report compares."""
+    r = RECOMMENDED
+    return _days({
+        "13,000 lines, same crew": r.but(daily_lines=13_000),
+        "13,000 lines, 5+9 pickers": r.but(daily_lines=13_000, pickers=14, staffing=(5, 9),
+                                           agvs=16, carts=40),
+        "66 lines a cart, 4+7": r.but(demand=BIG_ORDERS, agvs=7, carts=24),
+        "66 lines a cart, 5+9": r.but(demand=BIG_ORDERS, pickers=14, staffing=(5, 9),
+                                      agvs=9, carts=30),
+        "8 lines a walk": r.but(policy=P.but(lines_per_trip=8)),
+        "4 lines a walk": r.but(policy=P.but(lines_per_trip=4)),
+        "simple rules, 1 line a walk": r.but(policy=BASELINE)}, (11, 12))
+
+
+def _flow(s):
+    lay = layout_for(s.layout)
+    w = FlowWorld(lay, s.policy, s.demand.orders(lay, 24000, s.seed), s.pickers, s.agvs,
+                  s.carts, list(s.staffing) if s.staffing else None, s.physics,
+                  s.seed, after=2700)
+    w.run(2700 + 3 * 3600)
+    return w.report()
+
+
+def flow():
+    """Where pick-bay time goes, and the longest anything gets stuck."""
+    arms = {"recommended": R, "one shift": ONE,
+            "one shift, no pack-off queue": ONE.but(policy=P.but(pack_direct=1e9))}
+    r = pmap(_flow, [s.but(seed=k) for s in arms.values() for k in (1, 2, 3)])
+    out = {}
+    for i, n in enumerate(arms):
+        x = r[i * 3:i * 3 + 3]
+        out[n] = {"share": {k: st.mean(q["share"][k] for q in x) for k in x[0]["share"]},
+                  **{m: {p: st.mean(q[m][p] for q in x) for p in x[0][m]} for m in
+                     ("visit_min", "unattended_min", "finished_but_there_min", "robot_wait_s")},
+                  "bays_in_use": st.mean(q["bays_in_use"] for q in x)}
+    return out
 
 
 def payback():
-    """Cash case for robots against each trolley benchmark (needs day, human)."""
-    c = Costs()
-    load = lambda n: json.load(open(os.path.join(OUT, n + ".json")))
-    robots, r = load("day")["pence"], RECOMMENDED
-    picks = r.daily_lines * c.working_days
-    kit = 100 * c.equipment_day(r.agvs, r.carts) / r.daily_lines
-    buy = c.fleet_to_buy(r.agvs)
-    capital = buy * c.agv_price + r.carts * c.cart_price
-    out = {"robots_bought": buy, "capital": capital, "kit_pence": kit}
-    for k, v in load("human").items():
-        saving = (v["pence"] - (robots - kit)) / 100 * picks - buy * c.agv_price * c.agv_maintenance
-        out[k] = {"cash_saving_per_year": saving,
-                  "payback_years": capital / saving if saving > 0 else None}
+    """Break-even: how slow must trolley picking be today for robots to pay?"""
+    c, out = Costs(), {}
+    gross = c.shift_h / (c.shift_h - c.paid_break_min / 60.0)
+    for n, s in (("recommended", RECOMMENDED), ("one shift", ONE_SHIFT)):
+        r = json.load(open(os.path.join(OUT, "day.json")))[n]
+        others = 100 * c.labour_hour * gross * 40.0 / 3600 / 20
+        even = 100 * c.labour_hour * gross / (r["all_in_pence"] - others)
+        buy = c.fleet_to_buy(s.agvs)
+        out[n] = {"robots_bought": buy, "capital": buy * c.agv_price + s.carts * c.cart_price,
+                  "break_even_lines_per_person_hour": even}
     return out
 
 
@@ -219,7 +264,7 @@ def _shock(job):
               s.carts, list(s.staffing) if s.staffing else None, s.physics, seed)
     w.run(5400)
     if kind == "robot dead on track 5 min":
-        a = next(a for a in w.agvs if a.tile is not None)
+        a = next(a for a in w.agvs if a.node < w.n_track)
         a.next_stall = w.now
         w.stall_once = 300.0
     elif kind == "20% of pickers stop for 15 min":

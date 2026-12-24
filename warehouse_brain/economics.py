@@ -24,6 +24,7 @@ class Costs:
     # What the all-in figure adds to the floor figure
     paid_block_h: float = 3.75         # people are paid in half shifts
     shift_h: float = 7.5
+    overtime: float = 1.5              # rate for running past a block
     paid_break_min: float = 20.0       # per shift, on top of chats and water
     station_s_per_cart: float = 80.0   # loading boxes (60 s) + pack-off (20 s)
 
@@ -59,13 +60,18 @@ class Costs:
 
     def all_in(self, hours: float, pickers: int, agvs: int, carts: int,
                lines: float, carts_out: float) -> dict:
-        """Pence per pick for a real day of *hours*: whole half shifts, paid
-        breaks, and the people who load carts and take boxes off them.
+        """Pence per pick for a real day of *hours*: whole half shifts (or
+        overtime if cheaper), paid breaks, and the people who load carts and
+        take boxes off them.
         Not included: supervision, sealing and labelling, software, floor space.
         """
         gross = self.shift_h / (self.shift_h - self.paid_break_min / 60.0)
         need = hours * gross                       # breaks lengthen the day
-        paid = math.ceil(need / self.paid_block_h - 1e-9) * self.paid_block_h
+        blocks = math.ceil(need / self.paid_block_h - 1e-9)
+        over = need - (blocks - 1) * self.paid_block_h     # past the last block
+        paid = self.paid_block_h * blocks
+        if blocks > 1:                             # cheaper to stay on a little
+            paid = min(paid, paid - self.paid_block_h + over * self.overtime)
         pick = pickers * paid * self.labour_hour
         station = carts_out * self.station_s_per_cart / 3600 * gross * self.labour_hour
         kit = self.equipment_day(agvs, carts)

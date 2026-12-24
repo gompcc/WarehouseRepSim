@@ -55,6 +55,9 @@ class Layout:
         self.cross: dict[tuple, float] = {}
         for key, table in (("under", self.under), ("cross", self.cross)):
             for a, b, m in data.get(key, []):
+                if any(self.slots[i].access == self.slots[i].exit for i in (a, b)):
+                    continue      # one doorway: a robot passing through meets
+                                  # the cart waiting to come in, head on
                 table[a, b] = table[b, a] = float(m)
         # One graph for empty robots: tiles 0..n-1, then slots n..
         self.empty_succ: list[list[tuple]] = [

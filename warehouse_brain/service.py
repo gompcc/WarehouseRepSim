@@ -118,8 +118,8 @@ class Brain:
             taken = c.slot_cart if kind == "cart" else c.slot_agv
             if taken[s] is not None:
                 raise BadEvent(f"slot {ev['slot']} already holds a {kind}")
-            if kind == "cart" and self.layout.slots[s].kind not in ("depot", "park"):
-                raise BadEvent("register empty carts in depot or parking slots")
+            if kind == "cart" and self.layout.slots[s].kind == "pack":
+                raise BadEvent("register empty carts anywhere but the pack-off")
         elif t == "picker_on":
             if not ev.get("picker"):
                 raise BadEvent("picker missing")

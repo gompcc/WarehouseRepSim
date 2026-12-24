@@ -1,26 +1,44 @@
 {
  "3 boxes, fifo": {
-  "per_picker_hour": 126.67711473051243,
-  "metres_per_line": 19.285769166380444,
-  "pence": 14.338529096569285,
-  "lines_per_tour": 19.16111111111111
+  "per_picker_hour": 140.87740617485062,
+  "all_in_pence": 14.55497503764864,
+  "metres_per_line": 15.12683388818393,
+  "pence": 12.893132560292479,
+  "lines_per_tour": 19.891666666666666
  },
  "3 boxes, matched": {
-  "per_picker_hour": 133.30707555620947,
-  "metres_per_line": 17.377813995879773,
-  "pence": 13.62661060240557,
-  "lines_per_tour": 18.033333333333335
- },
- "6 boxes, fifo": {
-  "per_picker_hour": 163.57001676431474,
-  "metres_per_line": 12.768703874266386,
-  "pence": 11.104431454296693,
-  "lines_per_tour": 38.88333333333333
+  "per_picker_hour": 143.831348404736,
+  "all_in_pence": 14.443791230371305,
+  "metres_per_line": 14.054143425620024,
+  "pence": 12.628778220812592,
+  "lines_per_tour": 17.225
  },
  "6 boxes, matched": {
-  "per_picker_hour": 174.3436628323025,
-  "metres_per_line": 11.019020507472458,
-  "pence": 10.418308482104004,
-  "lines_per_tour": 36.827777777777776
+  "per_picker_hour": 183.37011698598403,
+  "all_in_pence": 10.95074410733445,
+  "metres_per_line": 8.989583093730902,
+  "pence": 9.905489431737012,
+  "lines_per_tour": 36.15833333333333
+ },
+ "3 boxes, fifo, 66 lines": {
+  "per_picker_hour": 196.6151355775005,
+  "all_in_pence": 9.996903078341472,
+  "metres_per_line": 7.982746512063929,
+  "pence": 9.239197247734666,
+  "lines_per_tour": 64.50833333333333
+ },
+ "3 boxes, matched, 66 lines": {
+  "per_picker_hour": 200.45370373842735,
+  "all_in_pence": 9.831916289506143,
+  "metres_per_line": 7.500042499440335,
+  "pence": 9.061427932994896,
+  "lines_per_tour": 60.55
+ },
+ "6 boxes, matched, 66 lines": {
+  "per_picker_hour": 237.1599190830469,
+  "all_in_pence": 8.18394508912304,
+  "metres_per_line": 4.523437758613453,
+  "pence": 7.658645033789331,
+  "lines_per_tour": 124.925
  }
 }

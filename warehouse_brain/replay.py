@@ -21,7 +21,7 @@ class Recorder:
         self.drops: list = []
 
     def _in(self, t):
-        return self.a - 120 <= t <= self.b
+        return self.a - 600 <= t <= self.b
 
     def agv(self, w, a, cell, dt):
         """AGV *a* starts moving to *cell*, arriving in *dt* seconds."""
@@ -113,7 +113,7 @@ def record(scenario, start_h=1.0, minutes=30, costs=Costs()) -> dict:
         "track": lay.track, "racks": sorted(lay.racks),
         "slots": [[s.id, s.kind, s.station, *s.cell] for s in lay.slots],
         "agvs": [rec.agvs.get(a.id) or [[0, *lay.slots[a.slot].cell, -1]] for a in w.agvs],
-        "people": [rec.people.get(p.id, []) for p in w.people],
+        "people": [rec.people.get(p.id) or [[0, *lay.walk_cells(p.pt, p.pt)[0], 0]] for p in w.people],
         "carts": [carts.rows[i] for i in sorted(carts.rows)],
         "drops": sorted(d for d in rec.drops if d[0] >= 0),
         "cost": {"labour_s": s.pickers * costs.labour_hour / 3600,

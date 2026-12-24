@@ -99,8 +99,9 @@ class World:
         by = self.ctl.by_kind
         homes = by["depot"] + (by["pick"] + by["park"] if policy.pack_direct < 1e9
                                else by["park"] + by["pick"])
-        if carts > len(homes):
-            raise ValueError("more carts than places to stand them")
+        if carts > len(homes) - 10:
+            raise ValueError("too many carts: keep at least 10 places free, or "
+                             "the floor locks solid")
         for i in range(carts):
             self.slot_cart[homes[i]] = i
             self.ctl.add_cart(i, homes[i])

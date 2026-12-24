@@ -34,16 +34,16 @@ class Policy:
     anticipate: bool = True         # pick for carts still driving to a slot
     w_finish: float = 40.0          # bonus for a walk that completes a cart
     w_age: float = 1.0              # bonus per minute a cart has been waiting
-    w_neglect: float = 0.0          # extra per minute nobody has worked on it
+    w_neglect: float = 2.0          # extra per minute nobody has worked on it
     lookahead: int = 1              # walks evaluated ahead before choosing
     freeze: int = 1                 # walks committed ahead (1 = decide live)
     # --- what an AGV does next ---------------------------------------------
     late_bind: bool = False         # choose destination once the cart is lifted
     stay_value: float = 20.0        # seconds saved by leaving a robot under a cart
-    pack_direct: float = 1e9        # finished carts further than this many seconds
+    pack_direct: float = 60.0       # finished carts further than this many seconds
                                     # from pack-off queue beside it instead
-    pack_stay: float = 20.0         # the same while a cart is being packed
-    w_unpack: float = 0.0           # priority for clearing packed carts away
+    pack_stay: float = 60.0         # the same while a cart is being packed
+    w_unpack: float = 100.0         # priority for clearing packed carts away
     w_unblock: float = 120.0        # priority for carts holding a pick slot
     w_wait: float = 0.1             # priority per second a cart has waited
     wait_closer: bool = True        # wait for a nearer robot about to be free
@@ -68,4 +68,5 @@ BASELINE = Policy(match_orders=False, reserve_slots=3, wip_per_picker=2.0,
                   precall=0.0, stop_cost=0.0, w_load=0.0, w_travel=1.0,
                   lines_per_trip=1, multi_cart=False, anticipate=False,
                   w_finish=0.0, w_age=1000.0, late_bind=False, stay_value=0.0,
-                  w_unblock=0.0, w_wait=0.0, wait_closer=False)
+                  w_unblock=0.0, w_wait=0.0, wait_closer=False,
+                  pack_direct=1e9, pack_stay=0.0, w_unpack=0.0, w_neglect=0.0)

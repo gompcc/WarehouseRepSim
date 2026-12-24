@@ -19,6 +19,11 @@ _LAYOUTS: dict = {}
 def layout_for(variant: str = "base"):
     """'base', a path to a layout JSON, or any of these joined with '+':
     'crossings' 'more_slots' 'all_slots' 'pack6' 'pack8' 'no_track'"""
+    if variant.endswith(".json:no_track") and variant not in _LAYOUTS:
+        from .layout import Layout              # the same floor without robots
+        d = dict(layout_for(variant[:-9]).data)
+        d.update(crossings=d["track"], barriers=[], crossing_penalty_m=0.0)
+        _LAYOUTS[variant] = Layout(d)
     if variant not in _LAYOUTS:
         from .layout import Layout
         _LAYOUTS[variant] = (
@@ -148,5 +153,17 @@ def show(res: dict) -> str:
     return "\n".join(lines)
 
 
-# The recommended set-up: see results/brain/REPORT.md
-RECOMMENDED = Scenario(layout="pack8+more_slots", pickers=12, agvs=18, carts=38)
+# The real floor, when its (private) layout file is present; else the old map
+SITE = os.environ.get("BRAIN_LAYOUT", "data/private/floor.json")
+ON_SITE = os.path.exists(SITE)
+
+# Recommended set-ups: see results/brain/REPORT.md. Crews must divide evenly
+# over the walking zones (work splits about 36 / 64 on the real floor).
+if ON_SITE:
+    RECOMMENDED = Scenario(layout=SITE, pickers=11, staffing=(4, 7), agvs=12, carts=34)
+    ONE_SHIFT = RECOMMENDED.but(pickers=17, staffing=(6, 11), agvs=20, carts=48)
+    TWO_SHIFTS = RECOMMENDED.but(pickers=8, staffing=(3, 5), agvs=9, carts=28)
+else:
+    RECOMMENDED = Scenario(layout="pack8+more_slots", pickers=12, agvs=18, carts=38)
+    ONE_SHIFT = RECOMMENDED.but(pickers=17, agvs=25, carts=48)
+    TWO_SHIFTS = RECOMMENDED.but(pickers=9, agvs=14, carts=30)

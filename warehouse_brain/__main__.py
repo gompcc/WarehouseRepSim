@@ -5,6 +5,7 @@
     simulate   throughput and pence per pick for a fleet
     day        pick one full day from a cold start
     size       try fleets around the given one and rank them
+    flow       where bays, carts and robots get stuck, and for how long
 """
 from __future__ import annotations
 
@@ -23,7 +24,8 @@ def scenario(a):
     if bool(a.orders) != bool(a.products):
         sys.exit("--orders and --products go together")
     demand = CsvDemand(a.orders, a.products) if a.orders else DemandModel()
-    return RECOMMENDED.but(
+    crew = RECOMMENDED.staffing if (a.pickers == RECOMMENDED.pickers and not a.layout) else None
+    return RECOMMENDED.but(staffing=crew,
         layout=a.layout or RECOMMENDED.layout, demand=demand, pickers=a.pickers,
         agvs=a.agvs, carts=a.carts, daily_lines=a.lines,
         policy=RECOMMENDED.policy.but(lines_per_trip=a.per_walk, boxes_per_cart=a.boxes))
@@ -86,6 +88,16 @@ def size(a):
     print(show(dict(sorted(res.items(), key=lambda kv: kv[1]["pence"]))))
 
 
+def flow(a):
+    from .flow import FlowWorld, show as show_flow
+    s = scenario(a)
+    lay = layout_for(s.layout)
+    w = FlowWorld(lay, s.policy, s.demand.orders(lay, 24000, 1), s.pickers, s.agvs, s.carts,
+                  list(s.staffing) if s.staffing else None, s.physics, 1, after=2700)
+    w.run(2700 + 3 * 3600)
+    print(show_flow(w.report()))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, prog="warehouse_brain",
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -93,7 +105,8 @@ def main():
     t = sub.add_parser("template")
     t.add_argument("--out", default="mysite")
     t.set_defaults(fn=template)
-    for name, fn in (("check", check), ("simulate", simulate_cmd), ("day", day), ("size", size)):
+    for name, fn in (("check", check), ("simulate", simulate_cmd), ("day", day), ("size", size),
+                     ("flow", flow)):
         p = sub.add_parser(name)
         p.add_argument("--layout", help="layout JSON (default: recommended variant of the old map)")
         p.add_argument("--orders", help="CSV: order_id,sku,qty")
