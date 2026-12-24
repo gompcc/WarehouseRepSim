@@ -1,0 +1,26 @@
+{
+ "3 boxes, fifo": {
+  "per_picker_hour": 126.67711473051243,
+  "metres_per_line": 19.285769166380444,
+  "pence": 14.338529096569285,
+  "lines_per_tour": 19.16111111111111
+ },
+ "3 boxes, matched": {
+  "per_picker_hour": 133.30707555620947,
+  "metres_per_line": 17.377813995879773,
+  "pence": 13.62661060240557,
+  "lines_per_tour": 18.033333333333335
+ },
+ "6 boxes, fifo": {
+  "per_picker_hour": 163.57001676431474,
+  "metres_per_line": 12.768703874266386,
+  "pence": 11.104431454296693,
+  "lines_per_tour": 38.88333333333333
+ },
+ "6 boxes, matched": {
+  "per_picker_hour": 174.3436628323025,
+  "metres_per_line": 11.019020507472458,
+  "pence": 10.418308482104004,
+  "lines_per_tour": 36.827777777777776
+ }
+}

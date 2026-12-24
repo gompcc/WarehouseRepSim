@@ -1,5 +1,10 @@
 # AGV Warehouse Simulation
 
+> **Start here:** `warehouse_brain/` is the current decision engine, simulator and
+> live service ([guide](warehouse_brain/README.md), [findings](results/brain/REPORT.md)).
+> The rest of this README describes the original `agv_simulation` package, which
+> `warehouse_brain` still uses as the source of the approximate map.
+
 Discrete-event simulation of an automated warehouse with AGVs (Automated Guided Vehicles) and picking carts. Models the complete cart lifecycle — spawn, load at Box Depot, pick items at stations, unload at Pack-off, recycle — to identify bottlenecks and optimize fleet size and routing.
 
 Built with Python and Pygame. Runs interactively (GUI) or headless (benchmarking).

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warehouse floor replay</title>
+<meta name="claude:search" content="Animated replay of a simulated warehouse shift: robots carry carts round a one-way track while pickers walk the aisles. Play, pause, scrub, change speed, and tap any cart, robot or picker to see what it is doing. White floor plan with a blue track.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0e1116,#f1f3f5);--mute:light-dark(#5b6470,#a2abb6);--rack:light-dark(#d5d9de,#333a44);--track:light-dark(#0a5cff,#3b7bff);--bay:light-dark(#eef1f4,#1b2028);--robot:light-dark(#0e1116,#fff);--busy:#ffb400;--wait:light-dark(#e6261f,#ff5a50);--done:light-dark(#00a05a,#1fc47a);--line:light-dark(#dfe3e8,#2a313b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif}
+main{max-width:1320px;margin:auto;padding:12px 16px}
+.scroll{overflow-x:auto}canvas{display:block;width:100%;min-width:680px;touch-action:manipulation}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 0}
+button{font:600 16px/1 inherit;font-family:inherit;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer}
+button[aria-pressed=true],#play{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--track);outline-offset:2px}
+input{flex:1 1 220px;accent-color:var(--track);min-height:44px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 20px;margin:8px 0;border-top:2px solid var(--ink);padding-top:10px}
+dt{color:var(--mute);font-size:14px}dd{margin:0;font-weight:800;font-size:26px;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--mute)}
+.key i{display:inline-block;width:13px;height:13px;margin-right:6px;vertical-align:-2px;border-radius:3px}
+#tip{min-height:24px;font-size:15px}
+</style></head><body><main>
+<div class="scroll"><canvas id="c" role="img" aria-label="Moving floor plan of the simulated warehouse"></canvas></div>
+<div class="bar"><button id="play">Pause</button><span id="speeds"></span><input id="seek" type="range" min="0" step="1" value="0" aria-label="Time in the replay"><b id="clock"></b></div>
+<div class="key"><span><i style="background:var(--busy)"></i>Cart being picked or on its way</span><span><i style="background:var(--wait)"></i>Cart waiting to move on</span><span><i style="background:var(--done)"></i>Cart at depot or pack-off</span><span><i style="background:var(--robot)"></i>Robot (square), picker (circle)</span></div>
+<p id="tip">Tap a cart, robot or picker to follow it.</p>
+<dl><div><dt>Lines per hour, last 10 min</dt><dd id="k1"></dd></div><div><dt>Pence per pick, last 10 min</dt><dd id="k2"></dd></div><div><dt>Carts being picked</dt><dd id="k3"></dd></div><div><dt>Carts holding a bay, waiting</dt><dd id="k4"></dd></div><div><dt>Robots carrying</dt><dd id="k5"></dd></div></dl>
+</main>
+<script>
+{
+const D=/*DATA*/null, $=i=>document.getElementById(i), cv=$('c'), g=cv.getContext('2d');
+let t=0, on=!matchMedia('(prefers-reduced-motion: reduce)').matches, speed=20, last=0, pick=null, S=10, col={};
+const names=['bg','ink','mute','rack','track','bay','robot','busy','wait','done','line'];
+const colours=()=>{for(const n of names){cv.style.color=`var(--${n})`;col[n]=getComputedStyle(cv).color}};
+const at=(a,t)=>{let l=0,h=a.length-1;if(h<0)return -1;while(l<h){const m=(l+h+1)>>1;a[m][0]<=t?l=m:h=m-1}return l};
+const pos=(a,t)=>{const i=at(a,t);if(i<0)return null;const p=a[i],q=a[i+1];if(!q||t<=p[0])return[p[1],p[2],p[3]];const f=Math.min(1,(t-p[0])/Math.max(.01,q[0]-p[0]));return[p[1]+(q[1]-p[1])*f,p[2]+(q[2]-p[2])*f,p[3]]};
+const X=x=>(x-D.x0+1.5)*S, Y=y=>(y+1.5)*S;
+const box=(x,y,w,h,r)=>{g.beginPath();g.roundRect(X(x)-w*S/2,Y(y)-h*S/2,w*S,h*S,r*S);g.fill()};
+const size=()=>{const w=cv.clientWidth,d=devicePixelRatio||1;S=w/(D.w-D.x0+2);const h=(D.h+2)*S;cv.style.height=h+'px';cv.width=w*d;cv.height=h*d;g.setTransform(d,0,0,d,0,0);colours()};
+const stations={};for(const s of D.slots)if(s[2]&&!s[2].endsWith('x'))(stations[s[2]]??=[]).push(s);
+const draw=()=>{
+  g.fillStyle=col.bg;g.fillRect(0,0,cv.width,cv.height);
+  g.fillStyle=col.rack;for(const[x,y]of D.racks)g.fillRect(X(x)-S/2,Y(y)-S*.42,S+.5,S*.84);
+  g.fillStyle=col.track;for(const[x,y]of D.track)g.fillRect(X(x)-S/2,Y(y)-S/2,S+.5,S+.5);
+  g.fillStyle=col.bay;for(const s of D.slots){box(s[3],s[4],.92,.92,.12)}
+  g.fillStyle=col.ink;g.font=`800 ${Math.max(11,S*1.35)}px Figtree,system-ui,sans-serif`;g.textBaseline='middle';
+  for(const[n,a]of Object.entries(stations)){const x=a.reduce((p,s)=>p+s[3],0)/a.length,y=a.reduce((p,s)=>p+s[4],0)/a.length;
+    if(n=='Depot'||n=='Pack'){g.textAlign='center';g.fillText(n=='Pack'?'Pack-off':n,X(x),Y(y-2.2))}
+    else{const left=D.track.some(c=>c[0]==x+1&&c[1]==a[0][4]);g.textAlign=left?'right':'left';g.fillText(n,X(x+(left?-1:1)),Y(y))}}
+  const carts=D.carts.map(a=>a[Math.max(0,at(a,t))]);let busy=0,wait=0,carry=0;
+  const paint=(x,y,c,i)=>{const st=c[2],k=st=='picking'?(c[3]?'busy':'wait'):st=='moving'?'busy':st=='loaded'&&D.slots[c[1]]?.[1]=='park'?'wait':'done';
+    g.fillStyle=col.bg;box(x,y,1.3,1.3,.2);g.fillStyle=col[k];box(x,y,1.02,1.02,.18);if(pick&&pick[0]=='cart'&&pick[1]==i)ring(x,y)};
+  const ring=(x,y)=>{g.strokeStyle=col.ink;g.lineWidth=2.5;g.beginPath();g.arc(X(x),Y(y),S*1.5,0,7);g.stroke()};
+  hits=[];
+  const rob=D.agvs.map(a=>{const p=pos(a,t);if(p[2]>=0&&carts[p[2]][1]>=0)p[2]=-1;return p}),carried=new Set(rob.filter(r=>r[2]>=0).map(r=>r[2]));carry=carried.size;
+  carts.forEach((c,i)=>{if(c[2]=='picking')c[3]?busy++:wait++;if(c[1]>=0&&!carried.has(i)){const s=D.slots[c[1]];paint(s[3],s[4],c,i);hits.push(['cart',i,s[3],s[4]])}});
+  rob.forEach(([x,y,l],i)=>{if(l>=0){paint(x,y,carts[l],l);hits.push(['cart',l,x,y])}else hits.push(['robot',i,x,y]);g.fillStyle=col.robot;box(x,y,.5,.5,.08);if(pick&&pick[0]=='robot'&&pick[1]==i)ring(x,y)});
+  D.people.forEach((a,i)=>{const p=pos(a,t);if(!p)return;g.fillStyle=col.bg;g.beginPath();g.arc(X(p[0]),Y(p[1]),S*.72,0,7);g.fill();g.fillStyle=col.robot;g.beginPath();g.arc(X(p[0]),Y(p[1]),S*.55,0,7);g.fill();hits.push(['picker',i,p[0],p[1]]);
+    if(pick&&pick[0]=='picker'&&pick[1]==i){ring(p[0],p[1]);g.strokeStyle=col.wait;g.lineWidth=2;g.beginPath();let on=false;for(const q of a)if(q[0]>t-60&&q[0]<t+30){on?g.lineTo(X(q[1]),Y(q[2])):g.moveTo(X(q[1]),Y(q[2]));on=true}g.stroke()}});
+  const w=Math.min(600,Math.max(t,60)),n=D.drops.reduce((p,d)=>p+(d[0]<=t&&d[0]>t-w?d[2]:0),0),r=n/w*3600;
+  $('k1').textContent=Math.round(r).toLocaleString();$('k2').textContent=n?(100*D.cost.labour_s*w/n+D.cost.kit_per_line).toFixed(1)+'p':'–';
+  $('k3').textContent=busy;$('k4').textContent=wait;$('k5').textContent=carry+' of '+D.agvs.length;
+  $('clock').textContent=`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;$('seek').value=t;
+  if(pick){const[k,i]=pick;let m;if(k=='cart'){const c=carts[i],s=D.slots[c[1]];m=`Cart ${i+1}: ${s?'at '+s[0]:'on a robot'}, ${c[3]} lines to pick at this stop, ${c[4]} for later stops.`}
+    else if(k=='robot'){const l=rob[i][2];m=`Robot ${i+1}: ${l>=0?'carrying cart '+(l+1):'empty'}.`}else m=`Picker ${i+1}: path from the last minute and next half minute shown.`;$('tip').textContent=m}
+};
+let hits=[];
+cv.onclick=e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let b=null,m=S*2.5+8;for(const h of hits){const d=Math.hypot(X(h[2])-x,Y(h[3])-y)-(h[0]=='picker'?2:0);if(d<m){m=d;b=h}}pick=b;if(!b)$('tip').textContent='Tap a cart, robot or picker to follow it.';draw()};
+$('speeds').innerHTML=[5,20,60].map(s=>`<button data-s="${s}" id="x${s}">${s}×</button> `).join('');
+const marks=()=>{for(const b of $('speeds').children)b.setAttribute('aria-pressed',b.dataset.s==speed);$('play').textContent=on?'Pause':'Play'};
+$('speeds').onclick=e=>{if(e.target.dataset.s){speed=+e.target.dataset.s;marks()}};
+$('play').onclick=()=>{on=!on;if(on&&t>=D.secs-1)t=0;marks()};
+$('seek').max=D.secs-1;$('seek').oninput=e=>{t=+e.target.value;draw()};
+const step=n=>{const dt=Math.min(.1,(n-last)/1000);last=n;if(on){t+=dt*speed;if(t>=D.secs-1){t=D.secs-1;on=false;marks()}draw()}requestAnimationFrame(step)};
+const ro=new ResizeObserver(()=>{size();draw()});ro.observe(cv.parentElement);
+new MutationObserver(()=>{colours();draw()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{colours();draw()});
+t=600;marks();size();draw();requestAnimationFrame(step);
+}
+</script></body></html>

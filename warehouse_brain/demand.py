@@ -1,0 +1,99 @@
+"""Orders and product placement: synthetic generators and CSV loaders."""
+from __future__ import annotations
+
+import bisect
+import csv
+import math
+import random
+from dataclasses import dataclass, field
+
+
+@dataclass
+class DemandModel:
+    """Synthetic demand. One order = one box; a cart carries several boxes."""
+    n_skus: int = 2000
+    lines_mean: float = 6.7        # lines per box (3 boxes ~ 20 lines per cart)
+    lines_sd: float = 4.0
+    lines_max: int = 25
+    popularity: str = "legacy"     # 'legacy' half-normal | 'uniform' | 'pareto'
+    qty_mean: float = 3.0          # units per line
+    slotting: str = "scattered"    # 'scattered' | 'near_track'
+    slot_seed: int = 7
+
+    def weights(self) -> list[float]:
+        n = self.n_skus
+        if self.popularity == "uniform":
+            return [1.0] * n
+        if self.popularity == "pareto":           # ~80% of lines from 20% of SKUs
+            return [1.0 / (i + 1 + 0.01 * n) ** 0.95 for i in range(n)]
+        return [math.exp(-0.5 * (3.0 * i / (n - 1)) ** 2) for i in range(n)]
+
+    def sku_locations(self, layout) -> list[int]:
+        """sku index -> location index."""
+        locs = list(range(len(layout.locations)))
+        if self.slotting == "scattered":
+            random.Random(self.slot_seed).shuffle(locs)
+        elif self.slotting == "near_track":       # hottest SKUs nearest a slot
+            pick = [layout.slot_pt[i] for i, s in enumerate(layout.slots)
+                    if s.kind == "pick"]
+            locs.sort(key=lambda l: min(layout.dist[layout.loc_pt[l]][p] for p in pick))
+        else:
+            raise ValueError(f"unknown slotting {self.slotting!r}")
+        return [locs[i % len(locs)] for i in range(self.n_skus)]
+
+    def orders(self, layout, total_lines: int, seed: int) -> list[list[tuple]]:
+        """Orders as lists of (sku, location, qty) until total_lines is met."""
+        rng = random.Random(seed * 7919 + 13)
+        cum, acc = [], 0.0
+        for w in self.weights():
+            acc += w
+            cum.append(acc)
+        where = self.sku_locations(layout)
+        s2 = math.log(1 + (self.lines_sd / self.lines_mean) ** 2)
+        mu = math.log(self.lines_mean) - s2 / 2
+        out, n = [], 0
+        while n < total_lines:
+            k = max(1, min(self.lines_max, round(rng.lognormvariate(mu, math.sqrt(s2)))))
+            skus = set()
+            while len(skus) < k:
+                skus.add(bisect.bisect_left(cum, rng.random() * acc))
+            out.append([(s, where[s], 1 + min(20, int(rng.expovariate(
+                1.0 / max(self.qty_mean - 0.5, 0.01))))) for s in sorted(skus)])
+            n += k
+        return out
+
+
+@dataclass
+class CsvDemand:
+    """Real data: orders.csv (order_id,sku,qty) + products.csv (sku,location_id).
+
+    ``orders`` returns whole orders in file order; the seed rotates the start
+    point so that repeated runs see different windows of the same history.
+    """
+    orders_csv: str
+    products_csv: str
+    skipped: list = field(default_factory=list)
+
+    def orders(self, layout, total_lines: int, seed: int) -> list[list[tuple]]:
+        loc_idx = {l["id"]: i for i, l in enumerate(layout.locations)}
+        with open(self.products_csv, newline="") as f:
+            where = {r["sku"]: loc_idx.get(r["location_id"]) for r in csv.DictReader(f)}
+        book: dict[str, list] = {}
+        self.skipped = []
+        with open(self.orders_csv, newline="") as f:
+            for r in csv.DictReader(f):
+                loc = where.get(r["sku"])
+                if loc is None:
+                    self.skipped.append((r["order_id"], r["sku"]))
+                    continue
+                book.setdefault(r["order_id"], []).append(
+                    (r["sku"], loc, int(float(r.get("qty") or 1))))
+        src = list(book.values())
+        if not src:
+            raise ValueError("no usable order lines: check SKU and location ids match")
+        out, n, i = [], 0, (seed * 997) % len(src)
+        while n < total_lines:
+            out.append(src[i % len(src)])
+            n += len(out[-1])
+            i += 1
+        return out

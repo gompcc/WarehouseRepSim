@@ -9,3 +9,9 @@ dev = ["pytest>=7.0.0"]
 
 [project.scripts]
 agv-sim = "agv_simulation.__main__:main"
+
+[tool.setuptools]
+packages = ["agv_simulation", "agv_simulation.strategies", "warehouse_brain"]
+
+[tool.setuptools.package-data]
+warehouse_brain = ["replay.html"]

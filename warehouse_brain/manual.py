@@ -1,0 +1,64 @@
+"""Benchmark: today's operation. One person pushes one trolley round the floor.
+
+Each tour carries the same boxes as an AGV cart, starts at the depot, visits
+every line in a near-optimal route (nearest neighbour + 2-opt) and ends at
+pack-off. Walking speed, handling and pauses match the AGV simulation, so
+the comparison isolates the operating model.
+"""
+from __future__ import annotations
+
+import random
+
+from .economics import Costs
+from .policy import Policy
+from .runner import Scenario, layout_for
+
+
+def route(D, start, stops, end):
+    left, path, cur = set(stops), [], start
+    while left:
+        cur = min(left, key=lambda p: (D[cur][p], p))
+        left.remove(cur)
+        path.append(cur)
+    path = [start] + path + [end]
+    better = True
+    while better:
+        better = False
+        for i in range(1, len(path) - 2):
+            for j in range(i + 1, len(path) - 1):
+                a, b, c, d = path[i - 1], path[i], path[j], path[j + 1]
+                if D[a][c] + D[b][d] < D[a][b] + D[c][d] - 1e-9:
+                    path[i:j + 1] = path[i:j + 1][::-1]
+                    better = True
+    return sum(D[p][q] for p, q in zip(path, path[1:]))
+
+
+def manual(s: Scenario, costs: Costs = Costs(), batching: str = "fifo",
+           boxes: int = 3, tours: int = 250, handover_s: float = 40.0) -> dict:
+    """Lines per person-hour and pence per pick for trolley picking."""
+    lay = layout_for("no_track")
+    D, ph = lay.dist, s.physics
+    orders = s.demand.orders(lay, 12 * boxes * tours + 2000, s.seed)
+    depot = lay.slot_pt[next(i for i, x in enumerate(lay.slots) if x.kind == "depot")]
+    pack = lay.slot_pt[next(i for i, x in enumerate(lay.slots) if x.kind == "pack")]
+    pool, metres, lines = orders[:66], 0.0, 0
+    nxt = 66
+    for _ in range(tours):
+        pts = [lay.loc_pt[l[1]] for l in pool.pop(0)]
+        for _ in range(boxes - 1):
+            i = 0
+            if batching == "matched":      # the order that adds least walking
+                near = lambda o: sum(min(D[lay.loc_pt[l[1]]][p] for p in pts)
+                                     for l in o) / len(o)
+                i = min(range(min(60, len(pool))), key=lambda k: near(pool[k]))
+            pts += [lay.loc_pt[l[1]] for l in pool.pop(i)]
+        while len(pool) < 66:
+            pool.append(orders[nxt])
+            nxt += 1
+        metres += route(D, depot, pts, pack) + D[pack][depot]
+        lines += len(pts)
+    secs = (metres / ph.walk_speed + lines * (ph.handle_pick + ph.handle_drop)
+            + tours * handover_s) * (1 + ph.pause_mean / ph.pause_every)
+    rate = lines / secs * 3600
+    return {"per_picker_hour": rate, "metres_per_line": metres / lines,
+            "pence": 100 * costs.labour_hour / rate, "lines_per_tour": lines / tours}
