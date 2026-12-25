@@ -274,7 +274,7 @@ class Controller:
             first, per = 0, self.p.lines_per_box
             for oid, lines in boxes:
                 for n, (sku, loc, qty, *size) in enumerate(lines):
-                    b = first + (n // per if per else 0)
+                    b = first + (size[2] if len(size) > 2 else n // per if per else 0)
                     load = max(size[0] / self.p.carry_litres,
                                size[1] / self.p.carry_kg) if size else 0.0
                     pt = self.layout.loc_pt[loc]

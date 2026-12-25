@@ -26,6 +26,12 @@ class Physics:
     handle_pick: float = 6.0         # find, scan location, take the units
     handle_unit: float = 1.0         # each unit after the first
     handle_drop: float = 4.0         # scan the box, put the units in
+    # Picking into a basket or trolley handles every line twice more: down onto it at
+    # the shelf, then found and picked up again beside the cart. One line rides in the hand.
+    stow_s: float = 0.0
+    unstow_s: float = 0.0
+    unstow_unit: float = 0.0         # each unit after the first, picked up again
+    bag_per_box: bool = False        # sorted while walking: one lift and one drop a box
     handle_noise: float = 0.35
     pause_every: float = 2700.0      # a chat or a glass of water
     pause_mean: float = 150.0
@@ -211,6 +217,7 @@ class World:
             t += self._walk_t(w, pt, l.pt, t)
             m += lay.metres(pt, l.pt)
             h = (ph.handle_pick + ph.handle_unit * (l.qty - 1)
+                 + (ph.stow_s if len(trip.lines) > 1 else 0.0)
                  ) * self._noise(ph.handle_noise)
             self.stats["handle"] += h
             t += h
@@ -269,7 +276,13 @@ class World:
         if self.slot_cart[slot] != cart:           # cart still on its way
             self.waiting_for.setdefault(cart, []).append((w, self.now))
             return False
-        h = sum(self.ph.handle_drop * self._noise(self.ph.handle_noise) for _ in lines)
+        ph, twice = self.ph, len(w.trip.lines) > 1
+        if ph.bag_per_box and twice:
+            h = sum((ph.unstow_s + ph.handle_drop) * self._noise(ph.handle_noise)
+                    for _ in {l.box for l in lines})
+        else:
+            h = sum((ph.handle_drop + (ph.unstow_s + ph.unstow_unit * (l.qty - 1) if twice else 0))
+                    * self._noise(ph.handle_noise) for l in lines)
         self.stats["handle"] += h
         self.at(h, "dropped", w)
         return False

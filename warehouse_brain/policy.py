@@ -69,6 +69,8 @@ class Policy:
 
     def box_count(self, lines) -> int:
         """Boxes an order of these lines fills."""
+        if lines and len(lines[0]) > 5:         # the demand says which box each line is in
+            return max(l[5] for l in lines) + 1
         n = self.lines_per_box
         return max(1, -(-len(lines) // n)) if n else 1
 

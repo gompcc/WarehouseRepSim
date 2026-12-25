@@ -1,0 +1,50 @@
+{
+ "usual mix": {
+  "finish": 21.88124821877151,
+  "lines": 20018.25,
+  "boxes": 4936.75,
+  "lines_per_pound": 3.9233918823630223,
+  "lines_per_pound_overtime": 3.4326041305797217,
+  "lines_per_hour": 1763.2696712056995,
+  "pickers": 14,
+  "robots": 15,
+  "earliest": 21.802947188341424,
+  "latest": 21.97238314623175
+ },
+ "small loads only": {
+  "finish": 22.988458407915175,
+  "lines": 20004.25,
+  "boxes": 6040.25,
+  "lines_per_pound": 3.52376591451546,
+  "lines_per_pound_overtime": 3.035198933308892,
+  "lines_per_hour": 1611.8629002755235,
+  "pickers": 14,
+  "robots": 15,
+  "earliest": 22.85020613155308,
+  "latest": 23.063211495968247
+ },
+ "large loads only": {
+  "finish": 21.49742758395822,
+  "lines": 20023,
+  "boxes": 4432.25,
+  "lines_per_pound": 4.102894331101035,
+  "lines_per_pound_overtime": 3.610488054965481,
+  "lines_per_hour": 1822.5710181235986,
+  "pickers": 14,
+  "robots": 15,
+  "earliest": 21.43561667908716,
+  "latest": 21.59347468178973
+ },
+ "today's way": {
+  "finish": 24.33890986817924,
+  "lines": 20018.25,
+  "boxes": 4936.75,
+  "lines_per_pound": 3.3811691300904125,
+  "lines_per_pound_overtime": 2.8358224854216525,
+  "lines_per_hour": 1461.1312403319616,
+  "pickers": 14,
+  "robots": 15,
+  "earliest": 24.209986635471235,
+  "latest": 24.483829892809787
+ }
+}

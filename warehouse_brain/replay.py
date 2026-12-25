@@ -60,7 +60,7 @@ class Recorder:
                         cells[j][0] - cells[j - 1][0], cells[j][1] - cells[j - 1][1]):
                     out.append([round(t, 1), *cells[j], i])
             if i < len(trip.lines):
-                t += w.ph.handle_pick
+                t += w.ph.handle_pick + (w.ph.stow_s if len(trip.lines) > 1 else 0)
         self.people.setdefault(person.id, []).extend(out)
 
     def dropped(self, w, person, cart, n):
@@ -97,7 +97,7 @@ class CartLog:
             t += self.every
 
 
-def record(scenario, start_h=1.0, minutes=30, costs=Costs()) -> dict:
+def record(scenario, start_h=1.0, minutes=30, costs=Costs(), day_starts=0.0) -> dict:
     from .runner import layout_for
     from .world import World
     s, lay = scenario, layout_for(scenario.layout)
@@ -109,7 +109,7 @@ def record(scenario, start_h=1.0, minutes=30, costs=Costs()) -> dict:
     carts.run()
     x0 = min(c[0] for c in lay.racks) if lay.racks else 0
     return {
-        "w": lay.width, "h": lay.height, "x0": x0, "secs": minutes * 60,
+        "w": lay.width, "h": lay.height, "x0": x0, "clock": round((day_starts + start_h) * 3600), "secs": minutes * 60,
         "track": lay.track, "edges": lay.data["edges"],
         "spurs": [[i, s.access, s.exit] for i, s in enumerate(lay.slots)], "racks": sorted(lay.racks),
         "slots": [[s.id, s.kind, s.station, *s.cell] for s in lay.slots],
@@ -118,7 +118,8 @@ def record(scenario, start_h=1.0, minutes=30, costs=Costs()) -> dict:
         "carts": [carts.rows[i] for i in sorted(carts.rows)],
         "drops": sorted(d for d in rec.drops if d[0] >= 0),
         "cost": {"labour_s": s.pickers * costs.labour_hour / 3600,
-                 "kit_per_line": (100 * costs.equipment_day(s.agvs, s.carts) / s.daily_lines
+                 "kit_per_line": (100 * costs.equipment_day(s.agvs, s.carts) / (s.hours_a_day * w.stats["lines"]
+                                     / (start_h + minutes / 60))
                                   + 100 * costs.labour_hour * costs.station_s_per_box / 3600
                                   * w.stats["boxes"] / max(1, w.stats["lines"]))},
     }

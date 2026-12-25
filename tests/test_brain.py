@@ -494,6 +494,44 @@ def test_reward_cannot_be_won_by_swamping_or_by_staying_small():
     assert reward(plan(700, 5.5)) == 5.5
 
 
+def test_real_box_sizes_vary_and_no_line_is_lost(tmp_path):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from warehouse_brain.demand import RealDays
+    shelf = lambda i: f"{i % 9 + 1}A"
+    loads, boxes, sizes = (tmp_path / n for n in ("loads.csv", "boxes.csv", "sizes.json"))
+    loads.write_text("job_id,location,qty\n" + "".join(
+        f"{j},{shelf(j * 7 + i)},{i % 3 + 1}\n" for j in range(12) for i in range(3 + 2 * j)))
+    boxes.write_text("box_id\n" + "".join(f"b{b}\n" * n for b, n in enumerate((1, 2, 3, 9))))
+    sizes.write_text(json.dumps([[dict(location=shelf(i), qty=q, per_case=1, litres=2.0, kg=1.0)
+                                  for i, q in enumerate((1, 1, 2, 3, 4))]]))
+    floor = SimpleNamespace(locations=[{"id": f"{i}A"} for i in range(1, 10)])
+    d = RealDays((str(loads),), str(sizes), box_file=str(boxes))
+    whole, loose = (x.orders(floor, 600, 1) for x in (d, replace(d, loose=True)))
+    lines = lambda o: sum(map(len, o))
+    assert 600 <= lines(whole) < 630 and 600 <= lines(loose) < 630
+    counts = [Policy().box_count(o) for o in whole]
+    assert len(set(counts)) > 2 and max(counts) <= 6
+    assert len({len(o) for o in loose}) > 3 and all(Policy().box_count(o) == 1 for o in loose)
+    small = replace(d, mix="small").orders(floor, 600, 1)
+    assert max(map(len, small)) < max(map(len, whole))
+
+
+def test_trolley_lines_are_handled_twice_but_one_in_the_hand_is_not(lay):
+    from warehouse_brain.world import Physics, World
+    base = Physics(handle_unit=0.0).calm()
+    double = base.but(stow_s=2.0, unstow_s=3.0)
+
+    def handling(ph, most):
+        orders = DemandModel().orders(lay, 300, 1)
+        w = World(lay, Policy(lines_per_trip=most), orders, 4, 4, 14, None, ph, 1)
+        w.run_until_empty()
+        return w.stats["handle"] / w.stats["lines"]
+    assert handling(double, 1) == pytest.approx(handling(base, 1)) == pytest.approx(10.0)
+    assert 10.0 < handling(double, 8) <= 15.0
+    assert handling(double.but(bag_per_box=True), 8) < handling(double, 8)
+
+
 def test_a_silent_picker_raises_an_alert(lay, tmp_path):
     t = [0.0]
     b, send = _floor(lay, tmp_path, t=t)

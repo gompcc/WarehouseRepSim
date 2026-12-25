@@ -1,36 +1,37 @@
 # Findings
 
-## Latest: lines per pound, to grow (25 December, night)
+## Latest: one 10:00 shift, real box sizes, every line handled twice (25 December, night)
 
-Robots are decided. The score is now **useful lines per pound** (`runner.reward`): pickers, box
-handling, robots and carts all cost, only lines the day needs count, and the day must finish.
-`python -m experiments.growth_study` rebuilds everything into `results/growth/` (about 6 minutes).
+Score: **useful lines per pound**. `python -m experiments.growth_study` rebuilds `results/growth/`
+(about 9 minutes). Terms: £23.79 a person-hour; 27 s a box; one shift from 10:00 until done.
 
-Terms: £23.79 a person-hour, 27 s a box (20 on, 7 off), 13.0 s a line (7.8 pick, 5.2 drop),
-fitted to 120 an hour by hand. Two real mornings, steady running, two shifts a day.
+* **Orders:** 246 real cart loads drawn at random (1-46 lines, average 15.4), each split into boxes
+  as full as those in the 16 December file (1-39 lines, average 4.0, median 3). The earlier fixed
+  "5 lines a box" was wrong. Sizes of unknown products follow the usual units on a line.
+* **Handling a line:** by hand 12.0 s (shelf 7.2, box 4.8), fitted to 120 an hour. With robots each
+  line is handled twice more: trolley +2.0 and +3.0 (17.0), basket +1.0 and +1.5 (14.5).
 
-| 10 pickers, 11 robots, one step at a time | Lines/£ | Lines/h | Per person-hour |
+| 10 pickers, 11 robots, one step at a time | Lines/£ | Lines/h | By hand, lines/£ |
 |---|---|---|---|
-| Today, as the exports suggest | 4.2 | 1,248 | 103 |
-| + several carts a walk, in-aisle trolleys | 4.9 | 1,529 | 122 |
-| + carts topped up to six boxes | 5.0 | 1,562 | 124 |
-| + 15 s a box | 5.4 | 1,543 | 134 |
-| + 10 s a line | 6.3 | 1,832 | 156 |
-| + fast sellers by the stops | 6.6 | 1,944 | 164 |
+| today | 3.45 | 1,059 | 5.08 |
+| + several carts a walk | 3.96 | 1,243 | 5.08 |
+| + carts topped up | 3.96 | 1,242 | 5.04 |
+| + 15 s a box | 4.32 | 1,252 | 5.64 |
+| + 14 s a line | 4.82 | 1,425 | 6.12 |
+| + fast sellers by the stops | 5.06 | 1,504 | 6.56 |
 
-* **Extra pickers:** about 5.2 extra lines per extra pound up to 20 pickers, 2.5 from 20 to 24, none
-  beyond. The ceiling is about 3,480 lines an hour, or 4,760 with 15 s a box and 10 s a line.
-* **Fill carts before buying robots:** topped up, 7 robots do the work of 11 (10 pickers) and 14 of
-  20 (18 pickers). As loaded today, 7 robots give 965 lines an hour instead of 1,559.
-* **Baskets** (15 items, 40 l, 15 kg) give 4.05 lines per pound, in-aisle trolleys (30 items, 120 l,
-  50 kg) 5.02. A second walk is needed for 1 line in 14, and 1 in 270.
-* **By hand** at 120 an hour is 5.04 lines per pound, level with the plan; 6.8 with the same faster
-  handling and slotting, against 6.6.
-* **Sizes** of unknown products now follow how many are ordered. Six other draws: 4.92 to 4.99.
-* A policy search with this score found nothing beyond noise on held-out seeds.
-* Whole days run 1% (10 pickers) to 5% (18) below steady rates. `audit.py`: 2.1 million checks, clean.
+* **Walks:** 2 lines 3.30 lines per pound, 4 lines 3.72, 6 lines 3.88, 10 lines 3.96. One cart a
+  walk 3.52, two 3.72, four 3.92.
+* **Second handling** costs about 24% (4.90 without it). By hand gives 5.04. Bags do not help.
+* **Basket** 3.78, trolley 3.96.
+* **Finish from 10:00** (best crew, overtime at 1.5 after 7.5 h): 7,000 lines 8 pickers 17:26;
+  13,000 14 pickers 17:50; 20,000 20 pickers 18:29; 26,000 24 pickers 19:21.
+* **Robots:** with six boxes a cart, 7 keep 10 pickers busy and 13 keep 18 busy.
+* Twenty different 20,000-line days finish within 20 minutes of each other. Small loads only: an
+  hour later.
+* `audit.py`: about 2.2 million checks over four days, clean.
 
-**Everything below is older** and scored on pence per pick, with 12.6 s a line and random sizes.
+**Everything below is older** and scored on pence per pick, with fixed boxes and one handling a line.
 
 ## Earlier: real cart loads, 120 lines an hour by hand (25 December, late)
 

@@ -78,7 +78,7 @@ const draw=()=>{
   const w=Math.min(600,Math.max(t,60)),n=D.drops.reduce((p,d)=>p+(d[0]<=t&&d[0]>t-w?d[2]:0),0),r=n/w*3600;
   $('k1').textContent=Math.round(r).toLocaleString();$('k2').textContent=n?(100/(100*D.cost.labour_s*w/n+D.cost.kit_per_line)).toFixed(1):'–';
   $('k0').textContent=live;$('k0').previousElementSibling.textContent=`Pickers live, ${walking} walking now`;$('k3').textContent=busy;$('k4').textContent=wait;$('k5').textContent=carry+' of '+D.agvs.length;
-  $('clock').textContent=`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;$('seek').value=t;
+  const c=D.clock+t,z=x=>String(Math.floor(x)).padStart(2,'0');$('clock').textContent=`${z(c/3600)}:${z(c/60%60)}:${z(c%60)}`;$('seek').value=t;
   if(pick){const[k,i]=pick;let m;if(k=='cart'){const c=carts[i],s=D.slots[c[1]];m=`Cart ${i+1}: ${s?'at '+s[0]:'on a robot'}, ${c[3]} lines to pick at this stop, ${c[4]} for later stops.`}
     else if(k=='robot'){const l=rob[i][2];m=`Robot ${i+1}: ${l>=0?'carrying cart '+(l+1):'empty'}.`}else m=`Picker ${i+1}: path from the last minute and next half minute shown.`;$('tip').textContent=m}
 };

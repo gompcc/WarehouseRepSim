@@ -34,13 +34,13 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 - Policy re-checked 25 Dec with crossing: `far_value` 1.0, the rest unchanged. Do not re-tune on fewer than 4 paired days.
 
 ## NOW (25 Dec, night): lines per pound, growth, not justification
-Owner: robots are decided; optimise throughput per pound, SME cost-conscious. Top of
-`results/brain/REPORT.md` and the report page are current. Code: `runner.reward`,
-`experiments/growth_study.py`, `last_hour` in the service. Today 4.2, plan 5.0, all steps 6.6.
-Person cost fixed at £23.79 an hour worked, handling times set by us (owner accepts).
-Carry is basket or in-aisle trolley (items + litres + kg), second walks modelled.
-`RECOMMENDED` crews in `runner.py` still date from the old demand; use `growth_study.plan`.
-- [ ] Owner: people picking on 17 and 22 Dec; time 30 boxes and 100 picks; can the WMS top up carts?
+Owner: robots are decided; optimise throughput per pound, SME cost-conscious. **One shift from
+10:00 until every order is picked** (next-day delivery). Every line is handled twice with a
+trolley or basket (`TWICE`). Box sizes vary (`RealDays.box_file`). Top of `results/brain/REPORT.md`
+and the report page are current. Code: `runner.reward`, `experiments/growth_study.py`.
+A 3D aisle with a stopwatch is being built by a background team in the scratchpad (`aisle3d`).
+- [ ] Owner: people picking on 17 and 22 Dec; order cut-off and carrier collection times; which
+  boxes belong to one customer; time 100 picks and 30 boxes; do carts roll freely by hand?
 
 ## EARLIER (25 Dec, late): real cart loads, 120 an hour, independently reviewed
 Top of `results/brain/REPORT.md` is current; so is the report page. Real days are private, in

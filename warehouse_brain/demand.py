@@ -151,6 +151,18 @@ class RealDays:
     reslot: float = 0.0         # this share of shelves, the busiest, move beside the stops
     size_seed: int = 99         # which products get which unknown size
     popularity: str = "real"
+    box_file: str = ""          # split loads into boxes as full as the ones in this file
+    loose: bool = False         # each box may ride on any cart, not only with its load
+    mix: str = "all"            # or "small"/"large": only the smaller/larger half of loads
+
+    def box_sizes(self) -> list[int]:
+        """Lines in each box of *box_file*: one line to nearly thirty."""
+        n = {}
+        with open(self.box_file, newline="") as f:
+            for r in csv.DictReader(f):
+                if r["box_id"]:
+                    n[r["box_id"]] = n.get(r["box_id"], 0) + 1
+        return sorted(n.values())
 
     def groups(self) -> list[list[tuple]]:
         out = []
@@ -207,9 +219,17 @@ class RealDays:
             top = sorted(hits, key=lambda k: (-hits[k], k))[:int(len(hits) * self.reslot)]
             for k, loc in enumerate(top):          # five levels to a shelf
                 spot[loc] = close[k // 5]
+        if self.mix != "all":
+            groups.sort(key=len)
+            half = len(groups) // 2
+            groups = groups[:half] if self.mix == "small" else groups[half:]
+        fill = self.box_sizes() if self.box_file else []
         while n < total_lines:
-            batch = groups[:]
-            rng.shuffle(batch)
+            if fill:                              # with replacement, so days differ
+                batch = rng.choices(groups, k=len(groups))
+            else:
+                batch = groups[:]
+                rng.shuffle(batch)
             for g in batch:
                 o = []
                 for loc, q in g:
@@ -217,8 +237,18 @@ class RealDays:
                     per = max(1, z["per_case"])
                     o.append((loc, spot[loc], q // per + q % per, q * z["litres"] * self.size,
                               q * z["kg"] * self.size))
-                out.append(o)
                 n += len(o)
+                if not fill:
+                    out.append(o)
+                else:                             # which line is in which box is not known
+                    rng.shuffle(o)
+                    boxes, k = [], 0
+                    while k < len(o):
+                        size_k = rng.choice(fill) if len(boxes) < 5 else len(o)
+                        boxes.append(o[k:k + size_k])
+                        k += size_k
+                    out += ([[(*l, 0) for l in b] for b in boxes] if self.loose else
+                            [[(*l, i) for i, b in enumerate(boxes) for l in b]])
                 if n >= total_lines:
                     break
         return out
