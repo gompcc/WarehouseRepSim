@@ -31,8 +31,6 @@ class Line:
         self.loc, self.pt, self.zone, self.qty, self.cart = loc, pt, zone, qty, cart
 
 
-KEEP=2
-
 class CartState:
     __slots__ = ("id", "state", "slot", "dest", "eta", "agv_coming", "later",
                  "open", "in_hand", "since", "kind_dest", "stops", "loaded_at", "touched",
@@ -749,7 +747,7 @@ class PlanTables:
         self.subsets, self.range, self.sizes = [], [], []
         for sts in self.zone_stations:
             a = len(self.subsets)
-            top = len(sts) if len(sts) <= 5 else 3
+            top = len(sts) if len(sts) <= 5 else 3 if len(sts) <= 8 else 2
             for r in range(1, top + 1):
                 self.subsets += list(combinations(sts, r))
             self.range.append((a, len(self.subsets)))

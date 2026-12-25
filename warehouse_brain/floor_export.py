@@ -10,7 +10,9 @@ empty robots may use. When ``map_edges`` can be exported, use that instead.
 What the export does NOT say, and is assumed here:
   * the true length of an aisle (all are drawn 6 m): 0.4 m per shelf column
   * low shelf numbers at the track end, two shelf numbers per column
-  * aisles are dead ends; people walk round the track only at the south
+  * aisles are dead ends; people may step over the picking loop anywhere
+    (owner, 25 Dec), pausing about 2 s to look each time. ``crossing=False``
+    gives the earlier rule: round the south end only
 """
 from __future__ import annotations
 
@@ -21,6 +23,8 @@ import sys
 from .layout import Layout
 
 CELL = 0.5                               # walking grid, metres
+LOOK_M = 2.6                             # looking both ways, as metres of walking
+LOOP_FROM = 1                            # rows below the depot track
 SHELF_PITCH = 0.4                        # metres of aisle per shelf column
 PICK = ("es1", "es2", "ee1", "en1", "en2")
 KINDS = {**{a: "pick" for a in PICK}, "box": "depot", "pack": "pack",
@@ -31,7 +35,8 @@ FAR = ("RR", "BD", "BE", "BF")
 
 def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
           pitch: float = SHELF_PITCH, far_aisles: bool = False,
-          open_ends: bool = False, extra_pack: bool = False) -> Layout:
+          open_ends: bool = False, extra_pack: bool = False,
+          crossing: bool = True) -> Layout:
     """*group*: slots per planning station (a real station is 18 m long, so
     where a cart stands inside it matters as much as which station it is)."""
     pts = {p["location_code"]: p for p in export["points"]}
@@ -149,7 +154,7 @@ def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
                 break
     blocks = _rings(len(track), edges)
 
-    # Nobody walks over the track, nor north of it (depot, pack-off, robots)
+    # Walking over the track is a crossing; nobody walks north of it (depot, pack-off, robots)
     barriers = set()
     for (a, b) in mm:
         if a in idx and b in idx:
@@ -185,12 +190,15 @@ def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
                               "rack": [c[0] + side * abs(dy), c[1] + side * abs(dx)]})
     slot_cells = {tuple(s["cell"]) for s in slots}
     racks -= open_cells | slot_cells
+    over = {c for c in barriers if c[1] >= north + LOOP_FROM} - slot_cells if crossing else set()
+    barriers -= over
     barriers -= slot_cells
     return Layout({
         "name": "floor-export", "tile_m": CELL, "width": width, "height": height,
         "track": [list(at(c)) for c in track], "edges": edges, "slots": slots,
         "under": under, "cross": cross, "blocks": blocks, "racks": sorted(map(list, racks)),
-        "barriers": sorted(map(list, barriers)), "locations": locations})
+        "barriers": sorted(map(list, barriers)), "crossings": sorted(map(list, over)),
+        "crossing_penalty_m": LOOK_M, "locations": locations})
 
 
 def _rings(n, edges, longest=8):

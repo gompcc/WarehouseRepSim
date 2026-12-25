@@ -16,6 +16,18 @@ from .world import Physics, World
 _LAYOUTS: dict = {}
 
 
+def gates(layout, every: int):
+    """The same floor, crossed only at marked points *every* so many metres."""
+    from .layout import Layout
+    d, cells = dict(layout.data), sorted(map(tuple, layout.crossings))
+    step, wide = round(every / layout.tile_m), round(1.5 / layout.tile_m)
+    keep = [c for c in cells if (c[0] + c[1]) % step < wide]
+    shut = set(cells) - set(keep)
+    d.update(crossings=[list(c) for c in keep],
+             barriers=d["barriers"] + [list(c) for c in sorted(shut)])
+    return Layout(d)
+
+
 def layout_for(variant: str = "base"):
     """'base', a path to a layout JSON, or any of these joined with '+':
     'crossings' 'more_slots' 'all_slots' 'pack6' 'pack8' 'no_track'"""
@@ -23,6 +35,14 @@ def layout_for(variant: str = "base"):
         from .layout import Layout              # the same floor without robots
         d = dict(layout_for(variant[:-9]).data)
         d.update(crossings=d["track"], barriers=[], crossing_penalty_m=0.0)
+        _LAYOUTS[variant] = Layout(d)
+    if ".json:gates" in variant and variant not in _LAYOUTS:
+        base, n = variant.split(":gates")
+        _LAYOUTS[variant] = gates(layout_for(base), int(n))
+    if ".json:no_crossing" in variant and variant not in _LAYOUTS:
+        from .layout import Layout
+        d = dict(layout_for(variant[:-12]).data)
+        d.update(barriers=d["barriers"] + d["crossings"], crossings=[])
         _LAYOUTS[variant] = Layout(d)
     if variant not in _LAYOUTS:
         from .layout import Layout
@@ -79,7 +99,8 @@ def simulate(s: Scenario, costs: Costs = Costs(), recorder=None) -> dict:
         "walk_share": d["walk"] / ps, "handle_share": d["handle"] / ps,
         "pause_share": d["pause"] / ps, "wait_share": d["wait"] / ps,
         "idle_share": max(0.0, 1 - (d["walk"] + d["handle"] + d["pause"] + d["wait"]) / ps),
-        "metres_per_line": d["metres"] / L, "lines_per_trip": L / max(1, d["trips"]),
+        "metres_per_line": d["metres"] / L, "crossings_per_hour": d["crossings"] / s.hours,
+        "lines_per_trip": L / max(1, d["trips"]),
         "stops_per_cart": d["stops"] / C, "cycle_min": d["cycle"] / C / 60,
         "agv_drive_share": d["drive"] / (s.agvs * secs),
         "agv_blocked_share": d["blocked"] / (s.agvs * secs),
@@ -100,7 +121,9 @@ def full_day(s: Scenario, costs: Costs = Costs(), recorder=None) -> dict:
     lines, h = w.stats["lines"], end / 3600
     return {"finish_h": h, "lines": lines, "lines_per_hour": lines / h,
             "pence": costs.pence_per_pick(lines / h, s.pickers, s.agvs, s.carts, lines),
-            **costs.all_in(h, s.pickers, s.agvs, s.carts, lines, w.stats["carts"]),
+            **costs.all_in(h, s.pickers, s.agvs, s.carts, lines, w.stats["boxes"]),
+            "metres_per_line": w.stats["metres"] / lines, "crossings": w.stats["crossings"],
+            "km_per_picker": w.stats["metres"] / s.pickers / 1000,
             "hourly": w.hourly, "boxes": w.stats["boxes"]}
 
 
@@ -157,12 +180,12 @@ def show(res: dict) -> str:
 SITE = os.environ.get("BRAIN_LAYOUT", "data/private/floor.json")
 ON_SITE = os.path.exists(SITE)
 
-# Recommended set-ups: see results/brain/REPORT.md. Crews must divide evenly
-# over the walking zones (work splits about 36 / 64 on the real floor).
+# Recommended set-ups: see results/brain/REPORT.md. On the real floor pickers may
+# cross the track, so the whole floor is one zone and needs no fixed crew split.
 if ON_SITE:
-    RECOMMENDED = Scenario(layout=SITE, pickers=11, staffing=(4, 7), agvs=12, carts=34)
-    ONE_SHIFT = RECOMMENDED.but(pickers=17, staffing=(6, 11), agvs=20, carts=44)
-    TWO_SHIFTS = RECOMMENDED.but(pickers=8, staffing=(3, 5), agvs=9, carts=28)
+    RECOMMENDED = Scenario(layout=SITE, pickers=10, agvs=8, carts=30)
+    ONE_SHIFT = RECOMMENDED.but(pickers=16, agvs=20, carts=48)
+    TWO_SHIFTS = RECOMMENDED.but(pickers=7, agvs=7, carts=26)
 else:
     RECOMMENDED = Scenario(layout="pack8+more_slots", pickers=12, agvs=18, carts=38)
     ONE_SHIFT = RECOMMENDED.but(pickers=17, agvs=25, carts=48)

@@ -12,11 +12,11 @@ from dataclasses import dataclass, field
 class DemandModel:
     """Synthetic demand. One order = one box; a cart carries several boxes."""
     n_skus: int = 2000
-    lines_mean: float = 6.7        # lines per box (3 boxes ~ 20 lines per cart)
-    lines_sd: float = 4.0
+    lines_mean: float = 4.0        # lines per box (owner, 25 Dec)
+    lines_sd: float = 2.4
     lines_max: int = 25
     popularity: str = "legacy"     # 'legacy' half-normal | 'uniform' | 'pareto'
-    qty_mean: float = 1.5          # units per line (live cart: 1.3)
+    qty_mean: float = 1.3          # units per line (the one live cart: 58 units, 45 lines)
     slotting: str = "scattered"    # 'scattered' | 'near_track'
     slot_seed: int = 7
 
@@ -51,14 +51,14 @@ class DemandModel:
         where = self.sku_locations(layout)
         s2 = math.log(1 + (self.lines_sd / self.lines_mean) ** 2)
         mu = math.log(self.lines_mean) - s2 / 2
+        tail = math.log(1 + 1 / max(self.qty_mean - 1, 1e-6))   # rate that hits the mean
         out, n = [], 0
         while n < total_lines:
             k = max(1, min(self.lines_max, round(rng.lognormvariate(mu, math.sqrt(s2)))))
             skus = set()
             while len(skus) < k:
                 skus.add(bisect.bisect_left(cum, rng.random() * acc))
-            out.append([(s, where[s], 1 + min(20, int(rng.expovariate(
-                1.0 / max(self.qty_mean - 0.5, 0.01))))) for s in sorted(skus)])
+            out.append([(s, where[s], 1 + min(20, int(rng.expovariate(tail)))) for s in sorted(skus)])
             n += k
         return out
 

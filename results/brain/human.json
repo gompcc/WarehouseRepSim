@@ -1,44 +1,44 @@
 {
  "3 boxes, fifo": {
-  "per_picker_hour": 140.87740617485062,
-  "all_in_pence": 14.55497503764864,
-  "metres_per_line": 15.12683388818393,
-  "pence": 12.893132560292479,
-  "lines_per_tour": 19.891666666666666
+  "per_picker_hour": 122.87553261168496,
+  "all_in_pence": 22.509211035283254,
+  "metres_per_line": 18.805580627344156,
+  "pence": 19.36154358352499,
+  "lines_per_tour": 12.933333333333334
  },
- "3 boxes, matched": {
-  "per_picker_hour": 143.831348404736,
-  "all_in_pence": 14.443791230371305,
-  "metres_per_line": 14.054143425620024,
-  "pence": 12.628778220812592,
-  "lines_per_tour": 17.225
+ "6 boxes, fifo": {
+  "per_picker_hour": 142.58937609628103,
+  "all_in_pence": 19.827407442438666,
+  "metres_per_line": 13.574393167177886,
+  "pence": 16.684084728831596,
+  "lines_per_tour": 24.541666666666668
  },
  "6 boxes, matched": {
-  "per_picker_hour": 183.37011698598403,
-  "all_in_pence": 10.95074410733445,
-  "metres_per_line": 8.989583093730902,
-  "pence": 9.905489431737012,
-  "lines_per_tour": 36.15833333333333
+  "per_picker_hour": 152.66318956998595,
+  "all_in_pence": 18.850354546365804,
+  "metres_per_line": 11.218129264778215,
+  "pence": 15.582645402539168,
+  "lines_per_tour": 22.85
  },
  "3 boxes, fifo, 66 lines": {
-  "per_picker_hour": 196.6151355775005,
-  "all_in_pence": 9.996903078341472,
-  "metres_per_line": 7.982746512063929,
-  "pence": 9.239197247734666,
-  "lines_per_tour": 64.50833333333333
+  "per_picker_hour": 167.19558486081664,
+  "all_in_pence": 15.759350034473485,
+  "metres_per_line": 11.642573284295715,
+  "pence": 14.233536837929684,
+  "lines_per_tour": 33.699999999999996
  },
- "3 boxes, matched, 66 lines": {
-  "per_picker_hour": 200.45370373842735,
-  "all_in_pence": 9.831916289506143,
-  "metres_per_line": 7.500042499440335,
-  "pence": 9.061427932994896,
-  "lines_per_tour": 60.55
+ "6 boxes, fifo, 66 lines": {
+  "per_picker_hour": 195.5647885887616,
+  "all_in_pence": 13.60132175371739,
+  "metres_per_line": 7.767886539406791,
+  "pence": 12.164159898214386,
+  "lines_per_tour": 66.68333333333332
  },
  "6 boxes, matched, 66 lines": {
-  "per_picker_hour": 237.1599190830469,
-  "all_in_pence": 8.18394508912304,
-  "metres_per_line": 4.523437758613453,
-  "pence": 7.658645033789331,
-  "lines_per_tour": 124.925
+  "per_picker_hour": 204.7132177244481,
+  "all_in_pence": 13.06560240065044,
+  "metres_per_line": 6.70101743203597,
+  "pence": 11.620678165905765,
+  "lines_per_tour": 64.25
  }
 }

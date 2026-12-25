@@ -57,7 +57,7 @@ def test_validate_reports_a_stranded_location(lay):
 # -- economics ----------------------------------------------------------------
 def test_labour_and_pick_cost_by_hand():
     c = Costs()
-    assert c.employer_cost == pytest.approx(27000 + .15 * 22000 + .03 * 20760)
+    assert c.employer_cost == 27_000 * 1.5
     assert c.labour_hour == pytest.approx(c.employer_cost / 1702.5)
     day = c.equipment_day(0, 0)
     assert day == 0

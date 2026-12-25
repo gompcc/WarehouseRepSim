@@ -34,8 +34,10 @@ class Physics:
     lift_s: float = 5.0
     stall_every: float = 14400.0     # per AGV, driving or not
     stall_mean: float = 60.0
-    load_s: float = 60.0             # boxes onto a cart at the depot
-    pack_s: float = 20.0             # cart emptied at pack-off
+    load_box_s: float = 20.0         # each box put on a cart at the depot
+    pack_box_s: float = 7.0          # each box taken off at pack-off
+    cross_hold_s: float = 4.0        # a robot stops for someone crossing
+    cross_radius_m: float = 3.0      # if it is moving this close to them
     station_noise: float = 0.2
 
     def but(self, **kw) -> "Physics":
@@ -49,13 +51,14 @@ class Physics:
 
 class Agv:
     __slots__ = ("id", "slot", "cart", "dest", "dirn", "wait_from",
-                 "next_stall", "phase", "path", "node")
+                 "next_stall", "phase", "path", "node", "hold")
 
     def __init__(self, id, slot):
         self.id, self.slot, self.cart = id, slot, None
         self.dest, self.dirn, self.wait_from, self.phase = None, None, None, "idle"
         self.path, self.node = [], None      # nodes still to visit; where it is
         self.next_stall = 0.0
+        self.hold = 0.0                      # seconds to wait for a person crossing
 
 
 class Person:
@@ -91,7 +94,7 @@ class World:
         self.stats = dict(lines=0, walk=0.0, handle=0.0, pause=0.0, wait=0.0,
                           trips=0, metres=0.0, carts=0, stops=0, blocked=0.0,
                           drive=0.0, cycle=0.0, boxes=0, active=0.0,
-                          laden=0.0, empty=0.0)
+                          laden=0.0, empty=0.0, crossings=0, held=0)
         self.hourly: list[int] = []
         self.finished_at = 0.0
         self.left_pick = {}
@@ -180,7 +183,7 @@ class World:
 
     # -- commands ----------------------------------------------------------
     def _do_load(self, cart, boxes):
-        self.at(self.ph.load_s * self._noise(self.ph.station_noise), "loaded", cart)
+        self.at(self.ph.load_box_s * len(boxes) * self._noise(self.ph.station_noise), "loaded", cart)
         self.left_pick[cart] = (len(boxes), self.now)
 
     def _do_move(self, agv, slot):
@@ -201,11 +204,11 @@ class World:
     def _do_walk(self, picker, trip):
         w = self.people[picker]
         w.trip, w.step, w.t0 = trip, 0, self.now
-        lay, D, ph = self.layout, self.layout.dist, self.ph
+        lay, ph = self.layout, self.ph
         t, m, pt = 0.0, 0.0, w.pt
         for l in trip.lines:
-            t += self._walk_t(w, pt, l.pt)
-            m += D[pt][l.pt]
+            t += self._walk_t(w, pt, l.pt, t)
+            m += lay.metres(pt, l.pt)
             h = (ph.handle_pick + ph.handle_unit * (l.qty - 1)
                  ) * self._noise(ph.handle_noise)
             self.stats["handle"] += h
@@ -214,16 +217,32 @@ class World:
         if self.rec:
             self.rec.walk(self, w, trip, t)
         first = lay.slot_pt[trip.drops[0][1]]
-        t += self._walk_t(w, pt, first)
-        m += D[pt][first]
+        t += self._walk_t(w, pt, first, t)
+        m += lay.metres(pt, first)
         w.pt = first
         self.stats["metres"] += m
         self.at(t + self._pause(w, t), "at_drop", w)
 
-    def _walk_t(self, w, a, b):
-        t = self.layout.dist[a][b] / w.speed * self._noise(self.ph.leg_noise)
+    def _walk_t(self, w, a, b, start=0.0):
+        """Seconds to walk a leg that begins *start* seconds from now."""
+        d = self.layout.dist[a][b]
+        t = d / w.speed * self._noise(self.ph.leg_noise)
+        for cell, at in self.layout.crossed(a, b):
+            self.at(start + t * at / d, "cross", cell)
         self.stats["walk"] += t
         return t
+
+    def _cross(self, cell, _):
+        """Somebody steps over the track: moving robots close by stop."""
+        lay, r = self.layout, self.ph.cross_radius_m / self.layout.tile_m
+        self.stats["crossings"] += 1
+        for a in self.agvs:
+            if a.dest is not None and a.node < self.n_track and a.hold == 0.0:
+                x, y = lay.track[a.node]
+                if math.hypot(x - cell[0], y - cell[1]) <= r:
+                    a.hold = self.ph.cross_hold_s
+                    self.stats["held"] += 1
+        return False
 
     def _pause(self, w, span):
         if self.now + span < w.next_pause:
@@ -258,7 +277,7 @@ class World:
         w.step += 1
         if w.step < len(w.trip.drops):
             nxt = self.layout.slot_pt[w.trip.drops[w.step][1]]
-            self.stats["metres"] += self.layout.dist[w.pt][nxt]
+            self.stats["metres"] += self.layout.metres(w.pt, nxt)
             t = self._walk_t(w, w.pt, nxt)
             w.pt = nxt
             self.at(t, "at_drop", w)
@@ -387,7 +406,8 @@ class World:
         elif a.dirn and dirn[0] * a.dirn[0] + dirn[1] * a.dirn[1] < 0.5:
             t += self.ph.turn_s
         a.dirn = dirn
-        t += self._stall(a)
+        t += self._stall(a) + a.hold
+        a.hold = 0.0
         self.stats["drive"] += t
         self.stats["laden" if a.cart is not None else "empty"] += m
         if self.rec:
@@ -422,7 +442,8 @@ class World:
         self.slot_cart[a.slot] = cart
         self.ctl.cart_arrived(a.id, cart, a.slot, self.now)
         if self.layout.slots[a.slot].kind == "pack":
-            self.at(self.ph.pack_s * self._noise(self.ph.station_noise), "packed", cart)
+            self.at(self.ph.pack_box_s * self.left_pick[cart][0]
+                    * self._noise(self.ph.station_noise), "packed", cart)
         for w, t0 in self.waiting_for.pop(cart, []):
             self.stats["wait"] += self.now - t0
             self.at(0.0, "at_drop", w)

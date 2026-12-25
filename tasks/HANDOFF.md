@@ -13,9 +13,11 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 
 ## Fixed constraints
 - A robot move is irrevocable, and goes only to a slot that is already empty.
-- **Safety: pickers never cross or step on the track.** On the real map this gives two
-  walking zones: the bank enclosed by the loop, and everything outside it, joined
-  round the south end (owner's rule 2026-07-15; still to be confirmed as safe).
+- **Crossing the track is ALLOWED** (owner, 25 Dec; replaces the earlier never-cross rule).
+  One walking zone. Marked points every 8-12 m cost the same: recommend those for safety.
+  Variants: `SITE + ":gates8"`, `SITE + ":no_crossing"`.
+- **Owner's numbers, 25 Dec:** 1.5 x £27,000 per person, 6 boxes a cart, 4 lines a box,
+  130 lines an hour by hand as the comparison.
 - RCS (owner, 24 Dec): a job cannot be changed or cancelled once running. The link is
   partly improvised: robot error codes are **read off the screen, not returned by the
   API**. Treat faults as late or missed: detect trouble from missing progress as well.
@@ -29,22 +31,20 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 - Volume is **per day** (owner's own two-pager: ~1,500 an hour now, 2,000 target).
 - Quote `all_in_pence` from full cold-start days. `pence` is for comparing rules only.
 - Real floor lives in `data/private/floor.json`, rebuilt by `warehouse_brain.floor_export`.
-- Policy frozen 24 Dec after the flow work. Do not re-tune on fewer than 4 paired days.
+- Policy re-checked 25 Dec with crossing: `far_value` 1.0, the rest unchanged. Do not re-tune on fewer than 4 paired days.
 
-## Findings (real floor; `results/brain/REPORT.md`, data in `results/brain/*.json`)
-1. Recommended: 4+7 pickers, 12 robots, 34 carts, 6 lines a walk: 14.2p all in, 11.2 h.
-2. One shift: 6+11 pickers, 20 robots, 44 carts: 15.2p, about 7.5 h.
-3. Ideal 3-box trolley 14.4-14.6p; robots pay below ~144 trolley lines per person-hour.
-   6-box trolley 10.9p. At 66 lines a cart: robots 11.0p, 3-box trolley 10.0p.
-4. Crew must match the two walking zones (36/64 of shelves). ~1.1 robots per picker.
-5. The empty-slot rule costs at most 0.2p. Committing ahead always costs.
-6. Queueing finished carts beside pack-off fixes long dwell, but is cost-neutral.
-7. Rejected after testing: strong neglect bonus, fifth pack-off, parking everything,
-   more carts and higher WIP, moving hot stock to the track with this crew split.
+## Findings (real floor, 25 Dec inputs; `results/brain/REPORT.md`)
+1. Recommended: 10 pickers live, 8 robots (buy 10), 30 carts: 19.3p all in, 11.6 h.
+2. One shift: 16 pickers, 20 robots, 48 carts: 20.3p, 7.4 h.
+3. By hand at 130 lines an hour: 18.3p, or 22.9p if others handle the boxes.
+4. Box handling (4.6p) is the swing item; picking with robots is 14.7p.
+5. Keep the empty-slot rule: sending early jams the floor in 6 of 24 runs and gains nothing.
+6. Fewer than about 0.8 robots per picker is a cliff (+5p). Committing ahead costs.
+7. Figures quoted before 25 Dec (14.2p) used other wages, box sizes and crossing rules.
 
 ## Assumptions to replace with real data
-Product locations, orders (synthetic, ~20 lines a cart), aisle lengths, walking 1.3 m/s,
-handling 10 s a line, 3 boxes a cart, pauses, robot speed 1 m/s, 5-year robot life,
+Product locations, orders (synthetic, ~24 lines a cart), aisle lengths, walking 1.3 m/s,
+handling 10 s a line, 27 s a box on and off, pauses, robot speed 1 m/s, 5-year robot life,
 south walking route, stations for four far aisles.
 
 ## Open items
@@ -54,4 +54,7 @@ south walking route, stations for four far aisles.
 - [ ] Owner: one full day of orders with times; aisle lengths and shelf numbering.
 - [ ] Owner: today's real picks per person-hour, trolley size, boxes per cart.
 - [ ] Owner: RCS / middleware interface document. `HikRcs` is an unverified template.
+- [ ] Owner: does 130 lines an hour include building and unloading trolleys? Decides the case.
+- [ ] Owner: time 30 boxes on and off (27 s assumed; 21 s is break-even).
+- [ ] The narrated video (24 Dec) shows the OLD numbers.
 - [ ] Live service: short picks, carts moved by hand, robot withdrawn mid-mission, auth.

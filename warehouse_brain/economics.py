@@ -8,10 +8,7 @@ from dataclasses import dataclass
 @dataclass
 class Costs:
     salary: float = 27_000.0           # given
-    ni_rate: float = 0.15              # employer NI 2026/27
-    ni_threshold: float = 5_000.0
-    pension_rate: float = 0.03         # auto-enrolment minimum
-    pension_lower: float = 6_240.0
+    employer_multiple: float = 1.5     # given: full cost of a person / salary
     paid_hours: float = 1_950.0        # 37.5 h x 52 weeks
     holiday_hours: float = 210.0       # 28 days x 7.5 h
     sickness_hours: float = 37.5       # 5 days
@@ -26,18 +23,23 @@ class Costs:
     shift_h: float = 7.5
     overtime: float = 1.5              # rate for running past a block
     paid_break_min: float = 20.0       # per shift, on top of chats and water
-    station_s_per_cart: float = 80.0   # loading boxes (60 s) + pack-off (20 s)
+    station_s_per_box: float = 27.0    # putting a box on (20 s), taking it off (7 s)
+    human_lines_per_hour: float = 130.0    # given: trolley picking, all in
 
     @property
     def employer_cost(self) -> float:
-        return (self.salary + self.ni_rate * (self.salary - self.ni_threshold)
-                + self.pension_rate * (self.salary - self.pension_lower))
+        return self.salary * self.employer_multiple
 
     @property
     def labour_hour(self) -> float:
         """Loaded cost of one hour actually spent on the floor."""
         return self.employer_cost / (self.paid_hours - self.holiday_hours
                                      - self.sickness_hours)
+
+    @property
+    def human_pence(self) -> float:
+        """The comparison: a person with a trolley, nothing added on top."""
+        return 100.0 * self.labour_hour / self.human_lines_per_hour
 
     def fleet_to_buy(self, active: int) -> int:
         return math.ceil(active / self.agv_availability - 1e-9)
@@ -59,7 +61,7 @@ class Costs:
                         + self.equipment_day(agvs, carts)) / daily_lines
 
     def all_in(self, hours: float, pickers: int, agvs: int, carts: int,
-               lines: float, carts_out: float) -> dict:
+               lines: float, boxes_out: float) -> dict:
         """Pence per pick for a real day of *hours*: whole half shifts (or
         overtime if cheaper), paid breaks, and the people who load carts and
         take boxes off them.
@@ -73,7 +75,7 @@ class Costs:
         if blocks > 1:                             # cheaper to stay on a little
             paid = min(paid, paid - self.paid_block_h + over * self.overtime)
         pick = pickers * paid * self.labour_hour
-        station = carts_out * self.station_s_per_cart / 3600 * gross * self.labour_hour
+        station = boxes_out * self.station_s_per_box / 3600 * gross * self.labour_hour
         kit = self.equipment_day(agvs, carts)
         return {"all_in_pence": 100.0 * (pick + station + kit) / lines,
                 "pick_labour": 100.0 * pick / lines,

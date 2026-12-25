@@ -226,8 +226,14 @@ class Layout:
                     cost[c] = self.tile_m
         uniform = not self.crossings
         self.dist: list[list[float]] = []
+        self._cost, self._crossed = cost, []
         for p in self.points:
-            d = _bfs(p, cost, self.tile_m) if uniform else _dijkstra(p, cost)
+            if uniform:
+                d = _bfs(p, cost, self.tile_m)
+            else:
+                d, over = _dijkstra(p, cost, self.crossings)
+                self._crossed.append({j: over[q] for j, q in enumerate(self.points)
+                                      if over.get(q)})
             self.dist.append([d.get(q, INF) for q in self.points])
         # Zones: groups of points mutually reachable on foot
         self.zone_of_pt = [-1] * len(self.points)
@@ -244,23 +250,29 @@ class Layout:
         self.zone_of_pt = [remap.get(v, -1) for v in self.zone_of_pt]
         self.n_zones = len(used)
 
+    def crossed(self, a: int, b: int) -> tuple:
+        """((track cell, walking cost to reach it), ...) on the way a -> b."""
+        return self._crossed[a].get(b, ()) if self._crossed else ()
+
+    def metres(self, a: int, b: int) -> float:
+        """Metres really walked: ``dist`` also prices the pause to look."""
+        return self.dist[a][b] - self.crossing_penalty_m * len(self.crossed(a, b))
+
     def walk_cells(self, a: int, b: int) -> list[tuple]:
         """An actual shortest walking path (for the replay viewer)."""
-        track = set(self.track) - self.crossings
-        blocked = track | self.racks | self.barriers
         s, t = self.points[a], self.points[b]
-        prev, q = {s: None}, deque([s])
-        while q:
-            c = q.popleft()
+        prev, dist, heap = {s: None}, {s: 0.0}, [(0.0, s)]
+        while heap:
+            d, c = heapq.heappop(heap)
             if c == t:
                 break
+            if d > dist[c]:
+                continue
             for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
                 n = (c[0] + dx, c[1] + dy)
-                if n in prev or n in blocked or not (
-                        -1 <= n[0] <= self.width and -1 <= n[1] <= self.height):
-                    continue
-                prev[n] = c
-                q.append(n)
+                if n in self._cost and d + self._cost[n] < dist.get(n, INF):
+                    dist[n], prev[n] = d + self._cost[n], c
+                    heapq.heappush(heap, (dist[n], n))
         path, c = [], t if t in prev else None
         while c is not None:
             path.append(c)
@@ -308,8 +320,9 @@ def _bfs(src, cost, step):
     return dist
 
 
-def _dijkstra(src, cost):
-    dist, heap = {src: 0.0}, [(0.0, src)]
+def _dijkstra(src, cost, mark=frozenset()):
+    """(distances, marked cells each shortest path steps on)"""
+    dist, heap, over = {src: 0.0}, [(0.0, src)], {src: ()}
     while heap:
         d, c = heapq.heappop(heap)
         if d > dist[c]:
@@ -320,8 +333,9 @@ def _dijkstra(src, cost):
                 nd = d + cost[n]
                 if nd < dist.get(n, INF):
                     dist[n] = nd
+                    over[n] = over[c] + ((n, nd),) if n in mark else over[c]
                     heapq.heappush(heap, (nd, n))
-    return dist
+    return dist, over
 
 
 def from_legacy_map(crossings: bool = False, extra_pick_slots: str = "",

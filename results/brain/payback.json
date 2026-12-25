@@ -1,12 +1,22 @@
 {
  "recommended": {
-  "robots_bought": 14,
-  "capital": 150200.0,
-  "break_even_lines_per_person_hour": 144.1901105116868
+  "robots_bought": 10,
+  "capital": 109000.0,
+  "robots_pence": 19.29665899239567,
+  "human_pence": 18.298881735005082,
+  "human_pence_if_others_handle_boxes": 22.93980835483478,
+  "break_even_lines_per_person_hour": 123.27805691586859,
+  "break_even_if_others_handle_boxes": 162.31564312702878,
+  "seconds_a_box_to_match_human": 21.195127793135747
  },
  "one shift": {
   "robots_bought": 23,
-  "capital": 243200.0,
-  "break_even_lines_per_person_hour": 134.19551685711878
+  "capital": 244400.0,
+  "robots_pence": 20.332724789214414,
+  "human_pence": 18.298881735005082,
+  "human_pence_if_others_handle_boxes": 22.93980835483478,
+  "break_even_lines_per_person_hour": 116.99635195045452,
+  "break_even_if_others_handle_boxes": 151.59859946401141,
+  "seconds_a_box_to_match_human": 15.167500380416051
  }
 }

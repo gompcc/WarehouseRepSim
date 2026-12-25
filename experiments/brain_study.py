@@ -19,7 +19,8 @@ from warehouse_brain.manual import manual
 from warehouse_brain.policy import BASELINE, Policy
 from warehouse_brain.flow import FlowWorld
 from warehouse_brain.runner import (ONE_SHIFT, RECOMMENDED, TWO_SHIFTS, compare,
-                                    full_day, layout_for, paired, pmap, show)
+                                    full_day, layout_for, paired, pmap, show,
+                                    simulate)
 from warehouse_brain.world import Physics, World
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -27,11 +28,12 @@ OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 P = RECOMMENDED.policy
 R = RECOMMENDED.but(warmup_h=0.5, hours=2.0)
 ONE = ONE_SHIFT.but(warmup_h=0.5, hours=2.0)
-BIG_ORDERS = DemandModel(lines_mean=22.0, lines_sd=9.0, lines_max=60)  # 66 a cart
+BIG_ORDERS = DemandModel(lines_mean=11.0, lines_sd=5.0, lines_max=40)  # 66 a cart
 
 
 def _days(arms, seeds=(11, 12, 13), keep=("finish_h", "clock_h", "paid_h", "pence",
-          "all_in_pence", "pick_labour", "station_labour", "equipment")):
+          "all_in_pence", "pick_labour", "station_labour", "equipment",
+          "metres_per_line", "km_per_picker", "lines_per_hour", "crossings")):
     r = pmap(full_day, [s.but(seed=k) for s in arms.values() for k in seeds])
     n = len(seeds)
     return {name: {**{m: st.mean(x[m] for x in r[i * n:(i + 1) * n]) for m in keep},
@@ -41,17 +43,27 @@ def _days(arms, seeds=(11, 12, 13), keep=("finish_h", "clock_h", "paid_h", "penc
 
 def fleet():
     """Which crew and fleet picks 20,000 lines cheapest, in whole half shifts?"""
-    return _days({f"{z[0]}+{z[1]} pickers, {a} robots": R.but(
-        pickers=sum(z), staffing=z, agvs=a, carts=c) for z, a, c in (
-        ((3, 5), 9, 28), ((3, 6), 9, 30), ((4, 6), 11, 32), ((4, 7), 9, 30),
-        ((4, 7), 12, 34), ((4, 7), 14, 36), ((4, 8), 13, 36), ((5, 7), 13, 36),
-        ((6, 11), 20, 48))}, (11, 12))
+    return _days({f"{p} pickers, {a} robots": R.but(pickers=p, agvs=a, carts=c)
+                  for p, a, c in ((7, 7, 26), (8, 7, 28), (9, 8, 30), (10, 6, 28), (10, 8, 30),
+                                  (10, 10, 34), (11, 9, 32), (12, 10, 34), (14, 16, 44),
+                                  (16, 20, 48))}, (11, 12))
+
+
+def crossing():
+    """What crossing the track is worth, and how few crossing points will do."""
+    at = lambda v, **k: RECOMMENDED.but(layout=R.layout + v, **k)
+    return _days({"cross anywhere": at(""), "marked points every 4 m": at(":gates4"),
+                  "marked points every 8 m": at(":gates8"),
+                  "marked points every 12 m": at(":gates12"),
+                  "never cross, 4+6": at(":no_crossing", staffing=(4, 6)),
+                  "never cross, 4+7, 12 robots": at(":no_crossing", pickers=11, staffing=(4, 7),
+                                                    agvs=12, carts=34)})
 
 
 def ladder():
     """From simple rules to the recommendation, one change at a time."""
     p1 = P.but(lines_per_trip=1)
-    big = R.but(pickers=16, staffing=(6, 10), agvs=18, carts=44)
+    big = R.but(pickers=16, agvs=20, carts=48)
     return compare({
         "Simple rules, one line a walk": big.but(policy=BASELINE),
         "+ decision engine": big.but(policy=p1),
@@ -85,14 +97,23 @@ def lines():
 
 
 def rcs():
-    """What does 'never send to an occupied slot' cost?"""
+    """What does 'never send to an occupied slot' cost, and what does it prevent?"""
     pred = P.but(rcs_mode="predict")
-    out = {}
+    arms = {}
     for name, sc in {"recommended": R, "one shift": ONE}.items():
-        out[f"{name}: strict"] = sc
-        out[f"{name}: predictive, 10 s margin"] = sc.but(policy=pred)
-        out[f"{name}: predictive, no margin"] = sc.but(policy=pred.but(predict_margin=0.0))
-    return compare(out, tuple(range(1, 7)))
+        arms[f"{name}: strict"] = sc
+        arms[f"{name}: predictive, 10 s margin"] = sc.but(policy=pred)
+        arms[f"{name}: predictive, no margin"] = sc.but(policy=pred.but(predict_margin=0.0))
+    seeds = range(1, 7)
+    r = pmap(simulate, [a.but(seed=k) for a in arms.values() for k in seeds])
+    out = {}
+    for i, name in enumerate(arms):
+        runs = [x["lines_per_hour"] for x in r[i * 6:i * 6 + 6]]
+        out[name] = {"lines_per_hour": runs, "median": st.median(runs)}
+    for name, x in out.items():
+        base = out[name.split(":")[0] + ": strict"]["median"]
+        x["jammed"] = sum(v < 0.8 * base for v in x["lines_per_hour"])
+    return out
 
 
 def horizon():
@@ -153,6 +174,7 @@ def sensitivity():
     phy = lambda **k: R.but(physics=ph.but(**k))
     arms = {"base": R,
             "walking 1.0 m/s": phy(walk_speed=1.0), "walking 1.5 m/s": phy(walk_speed=1.5),
+            "everyone 10% slower": phy(walk_speed=1.3 / 1.1, handle_pick=6.6, handle_drop=4.4),
             "handling 6 s a line": phy(handle_pick=3.5, handle_drop=2.5),
             "handling 16 s a line": phy(handle_pick=10.0, handle_drop=6.0),
             "robots 0.7 m/s": phy(agv_tile_s=1 / 0.7), "robots 1.5 m/s": phy(agv_tile_s=1 / 1.5),
@@ -160,7 +182,8 @@ def sensitivity():
             "no interruptions": phy(pause_every=1e12),
             "interruptions doubled": phy(pause_every=1350.0),
             "robot stalls x4": phy(stall_every=3600.0),
-            "2 boxes a cart": R.but(policy=P.but(boxes_per_cart=2)),
+            "3 boxes a cart": R.but(policy=P.but(boxes_per_cart=3)),
+            "robots wait 10 s per crossing": phy(cross_hold_s=10.0),
             "66 lines a cart": R.but(demand=BIG_ORDERS),
             "8 lines a walk": R.but(policy=P.but(lines_per_trip=8)),
             "3 units a line": R.but(demand=DemandModel(qty_mean=3.0)),
@@ -193,7 +216,7 @@ def human():
     """Today's model: people with trolleys, same map, orders and pace."""
     out = {}
     for name, dem in (("", R.demand), (", 66 lines", BIG_ORDERS)):
-        for b, how in ((3, "fifo"), (3, "matched"), (6, "matched")):
+        for b, how in ((3, "fifo"), (6, "fifo"), (6, "matched")):
             r = [manual(R.but(seed=s, demand=dem), batching=how, boxes=b, tours=40)
                  for s in (1, 2, 3)]
             out[f"{b} boxes, {how}{name}"] = {k: st.mean(x[k] for x in r) for k in r[0]}
@@ -210,13 +233,12 @@ def options():
     r = RECOMMENDED
     return _days({
         "13,000 lines, same crew": r.but(daily_lines=13_000),
-        "13,000 lines, 5+9 pickers": r.but(daily_lines=13_000, pickers=14, staffing=(5, 9),
-                                           agvs=16, carts=40),
-        "66 lines a cart, 4+7": r.but(demand=BIG_ORDERS, agvs=7, carts=24),
-        "66 lines a cart, 5+9": r.but(demand=BIG_ORDERS, pickers=14, staffing=(5, 9),
-                                      agvs=9, carts=30),
-        "8 lines a walk": r.but(policy=P.but(lines_per_trip=8)),
-        "4 lines a walk": r.but(policy=P.but(lines_per_trip=4)),
+        "66 lines a cart": r.but(demand=BIG_ORDERS, agvs=6, carts=24),
+        "3 boxes a cart, 12 robots": r.but(policy=P.but(boxes_per_cart=3), agvs=12, carts=38),
+        "3 lines a walk": r.but(policy=P.but(lines_per_trip=3)),
+        "10 lines a walk": r.but(policy=P.but(lines_per_trip=10)),
+        "everyone 10% slower": r.but(physics=Physics(walk_speed=1.3 / 1.1, handle_pick=6.6,
+                                                     handle_drop=4.4)),
         "simple rules, 1 line a walk": r.but(policy=BASELINE)}, (11, 12))
 
 
@@ -245,16 +267,18 @@ def flow():
 
 
 def payback():
-    """Break-even: how slow must trolley picking be today for robots to pay?"""
+    """Robots against people at the owner's 130 lines an hour."""
     c, out = Costs(), {}
-    gross = c.shift_h / (c.shift_h - c.paid_break_min / 60.0)
     for n, s in (("recommended", RECOMMENDED), ("one shift", ONE_SHIFT)):
         r = json.load(open(os.path.join(OUT, "day.json")))[n]
-        others = 100 * c.labour_hour * gross * 40.0 / 3600 / 20
-        even = 100 * c.labour_hour * gross / (r["all_in_pence"] - others)
-        buy = c.fleet_to_buy(s.agvs)
+        buy, a, st_ = c.fleet_to_buy(s.agvs), r["all_in_pence"], r["station_labour"]
         out[n] = {"robots_bought": buy, "capital": buy * c.agv_price + s.carts * c.cart_price,
-                  "break_even_lines_per_person_hour": even}
+                  "robots_pence": a, "human_pence": c.human_pence,
+                  "human_pence_if_others_handle_boxes": c.human_pence + st_,
+                  "break_even_lines_per_person_hour": 100 * c.labour_hour / a,
+                  "break_even_if_others_handle_boxes": 100 * c.labour_hour / (a - st_),
+                  "seconds_a_box_to_match_human": c.station_s_per_box * max(
+                      0.0, (c.human_pence - a + st_) / st_)}
     return out
 
 

@@ -34,7 +34,7 @@ def route(D, start, stops, end):
 
 
 def manual(s: Scenario, costs: Costs = Costs(), batching: str = "fifo",
-           boxes: int = 3, tours: int = 250, handover_s: float = 40.0) -> dict:
+           boxes: int = 6, tours: int = 250, handover_s: float = 13.0) -> dict:
     """Lines per person-hour and pence per pick for trolley picking."""
     lay = layout_for(s.layout + ":no_track" if s.layout.endswith(".json") else "no_track")
     D, ph = lay.dist, s.physics
@@ -63,11 +63,11 @@ def manual(s: Scenario, costs: Costs = Costs(), batching: str = "fifo",
         lines += len(pts)
     secs = (metres / ph.walk_speed + lines * (ph.handle_pick + ph.handle_drop)
             + (units - lines) * ph.handle_unit
-            + tours * handover_s) * (1 + ph.pause_mean / ph.pause_every)
+            + tours * boxes * handover_s) * (1 + ph.pause_mean / ph.pause_every)
     rate = lines / secs * 3600
     # Quotable: paid breaks, plus the loading and unloading others do for them
     gross = costs.shift_h / (costs.shift_h - costs.paid_break_min / 60.0)
-    others = tours * max(0.0, costs.station_s_per_cart - handover_s)
+    others = tours * boxes * max(0.0, costs.station_s_per_box - handover_s)
     return {"per_picker_hour": rate,
             "all_in_pence": 100 * costs.labour_hour * gross * (secs + others) / 3600 / lines, "metres_per_line": metres / lines,
             "pence": 100 * costs.labour_hour / rate, "lines_per_tour": lines / tours}

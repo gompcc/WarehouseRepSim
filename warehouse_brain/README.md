@@ -69,7 +69,7 @@ robot. Events go to `POST /event`, each with a unique `id` (resending is safe):
 | `dropped` | ring scanner | `picker`, `cart`: all lines for that cart are in their boxes |
 
 Each reply lists the new commands. Phones read `GET /picker/<id>`; a wallboard
-can read `GET /state`. `GET /alerts` lists whatever has stopped flowing: a robot
+can read `GET /state`, which includes how many pickers are live, on a walk and free. `GET /alerts` lists whatever has stopped flowing: a robot
 late by its clock (the RCS shows faults on its screen and does not send them), a
 finished cart still in its bay, a cart nobody has touched, or an RCS refusing jobs.
 Impossible events are refused with 409 and change nothing.

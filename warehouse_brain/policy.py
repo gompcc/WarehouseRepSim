@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 @dataclass(frozen=True)
 class Policy:
     # --- building a cart -------------------------------------------------
-    boxes_per_cart: int = 3
+    boxes_per_cart: int = 6      # given (owner, 25 Dec)
     match_orders: bool = True       # put orders that share areas on one cart
     order_pool: int = 60            # how many waiting orders to choose from
     # --- where a cart stops ----------------------------------------------
@@ -29,7 +29,7 @@ class Policy:
     units_per_trip: int = 15        # what one person can hold or carry in a tote
     multi_cart: bool = True         # one walk may serve several carts
     carts_per_trip: int = 6         # most carts one walk may serve
-    far_value: float = 0.5          # extra worth of a line 20 m from its cart
+    far_value: float = 1.0          # extra worth of a line 20 m from its cart
     seeds: int = 5                  # different parts of the zone considered
     seed_gap: float = 5.0           # metres between them
     neighbours: int = 24            # lines considered when extending a walk

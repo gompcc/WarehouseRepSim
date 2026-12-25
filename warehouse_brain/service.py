@@ -289,6 +289,9 @@ class Brain:
                 "agvs": [{"agv": self.names["agv"][a.id], "slot": sid(a.slot),
                           "mission": self.missions.get(self.names["agv"][a.id])}
                          for a in c.agvs.values()],
+                "pickers": {"live": len(c.pickers),       # logged on now
+                            "on_a_walk": sum(k.busy for k in c.pickers.values()),
+                            "free": sum(not k.busy for k in c.pickers.values())},
                 "zone_backlog": c.zone_backlog(), "orders_waiting": len(c.pool),
                 "lines_done": c.lines_done, "rcs_unsent": len(self.unsent),
             }
