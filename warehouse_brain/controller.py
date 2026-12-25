@@ -24,11 +24,13 @@ EMPTY, LOADING, LOADED, MOVING, PICKING, FINISHED, PACKING, PACKED = (
 
 
 class Line:
-    __slots__ = ("id", "order", "box", "sku", "loc", "pt", "zone", "qty", "cart")
+    __slots__ = ("id", "order", "box", "sku", "loc", "pt", "zone", "qty", "cart",
+                 "load")
 
-    def __init__(self, id, order, box, sku, loc, pt, zone, qty, cart):
+    def __init__(self, id, order, box, sku, loc, pt, zone, qty, cart, load=0.0):
         self.id, self.order, self.box, self.sku = id, order, box, sku
         self.loc, self.pt, self.zone, self.qty, self.cart = loc, pt, zone, qty, cart
+        self.load = load             # share of what one walk can carry
 
 
 class CartState:
@@ -213,12 +215,17 @@ class Controller:
             c.state, c.since, c.stops, c.loaded_at = LOADING, now, 0, now
             c.full = True
             c.later = []
-            for b, (oid, lines) in enumerate(boxes):
-                for sku, loc, qty in lines:
+            first, per = 0, self.p.lines_per_box
+            for oid, lines in boxes:
+                for n, (sku, loc, qty, *size) in enumerate(lines):
+                    b = first + (n // per if per else 0)
+                    load = max(size[0] / self.p.carry_litres,
+                               size[1] / self.p.carry_kg) if size else 0.0
                     pt = self.layout.loc_pt[loc]
                     c.later.append(Line(self.next_line, oid, b, sku, loc, pt,
-                                        self.layout.zone_of_pt[pt], qty, cid))
+                                        self.layout.zone_of_pt[pt], qty, cid, load))
                     self.next_line += 1
+                first += self.box_count(lines)
             out.append(("load", cid, boxes))
 
     def _order_vec(self, oid, lines):
@@ -228,29 +235,36 @@ class Controller:
         return v
 
     def _choose_orders(self):
-        """Oldest order first, then the orders that share most of its route."""
-        n = min(self.p.boxes_per_cart, len(self.pool))
+        """Oldest order first, then the orders that share most of its route,
+        until the cart has no room for another whole order."""
         chosen = [self.pool.pop(0)]
-        if self.p.match_orders:
-            plans = self._plans
-            acc = self._order_vec(*chosen[0])
-            while len(chosen) < n:
+        room = self.p.boxes_per_cart - self.box_count(chosen[0][1])
+        acc = self._order_vec(*chosen[0]) if self.p.match_orders else None
+        while room > 0:
+            fits = [i for i, (_, lines) in enumerate(self.pool[:self.p.order_pool])
+                    if self.box_count(lines) <= room]
+            if not fits:
+                break
+            i = fits[0]
+            if self.p.match_orders:
+                plans, best = self._plans, -1e18
                 base = plans.cost(acc)
-                best, best_i = -1e18, 0
-                for i, (oid, lines) in enumerate(self.pool[:self.p.order_pool]):
-                    v = self._order_vec(oid, lines)
+                for k in fits:
+                    v = self._order_vec(*self.pool[k])
                     saving = base + plans.cost(v) - plans.cost_sum(acc, v)
                     if saving > best:
-                        best, best_i = saving, i
-                o = self.pool.pop(best_i)
+                        best, i = saving, k
+            o = self.pool.pop(i)
+            if self.p.match_orders:
                 acc = plans.add(acc, self._order_vec(*o))
-                chosen.append(o)
-        else:
-            while len(chosen) < n:
-                chosen.append(self.pool.pop(0))
+            room -= self.box_count(o[1])
+            chosen.append(o)
         for oid, _ in chosen:
             self._ovec.pop(oid, None)
         return chosen
+
+    def box_count(self, lines) -> int:
+        return self.p.box_count(lines)
 
     # -- moving carts --------------------------------------------------------
     def _slot_ok(self, s, eta):
@@ -656,7 +670,7 @@ class Controller:
         sp = p.walk_speed
         l0, c0, s0, q0, wait, bonus, worth = pool[i]
         route, drops = [l0.pt], [q0]                # stand points
-        units = l0.qty
+        units, load = l0.qty, l0.load
         picked, by_cart = [l0], {c0.id: (s0, q0, [l0], c0)}
         if p.lines_per_trip > 1:
             near, home = D[l0.pt], D[q0]
@@ -670,7 +684,7 @@ class Controller:
                 legs = [(D[u], D[v], D[u][v]) for u, v in legs]
                 full = len(by_cart) >= p.carts_per_trip
                 for e in cand:
-                    if units + e[0].qty > p.units_per_trip:
+                    if units + e[0].qty > p.units_per_trip or load + e[0].load > 1.0:
                         continue
                     x = e[0].pt
                     known = e[1].id in by_cart
@@ -700,6 +714,7 @@ class Controller:
                     break
                 walk += add
                 units += e[0].qty
+                load += e[0].load
                 wait = max(wait, e[4])
                 bonus += e[5]
                 worth += e[6]

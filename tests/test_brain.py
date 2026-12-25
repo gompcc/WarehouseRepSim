@@ -199,7 +199,7 @@ def test_service_runs_a_floor_and_survives_a_restart(lay, orders, tmp_path):
             ctl = holder["b"].ctl
             slot = {s.id: i for i, s in enumerate(lay.slots)}
             if m["do"] == "load":
-                return ("load", int(m["cart"][1:]), m["boxes"])
+                return ("load", int(m["cart"][1:]), [(b, ()) for b in m["boxes"]])
             if m["do"] == "move":
                 return ("move", int(m["agv"][1:]), slot[m["slot"]])
             if m["do"] == "carry":

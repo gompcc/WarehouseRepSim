@@ -1,5 +1,24 @@
 # Cost per pick with cart robots: findings (25 December inputs)
 
+**On orders shaped like seven real ones, robots cost 22-24p a pick against 18.3p by hand
+(130 lines an hour, box work included). They do not pay on this evidence.**
+
+| Three full days each, far aisles in | All in | Lines per picker-hour |
+|---|---|---|
+| By hand (given) | 18.3p | 130 (model: 128) |
+| Push trolley (120 l, 50 kg), 7 pickers, 7 robots | 22.0p | 159 |
+| Push trolley, 10 pickers, 8 robots | 24.1p | 141 |
+| ... and 15 s a box instead of 27 | 21.1p | 155 |
+| Push trolley, 16 pickers, 16 robots | 27.0p | 136 |
+| Hand basket (40 l, 15 kg), 10 pickers, 8 robots | 33.0p | 93 |
+| Small light items only, hand basket | 23.1p | 158 (trolley model: 151) |
+
+The sample has 3.9 units a line (up to 60), 11.5 litres and 4.6 kg a line, 12 lines an order,
+18% of lines from the four far aisles, and 18% bulk lines, which are left out. Whole orders stay
+on one cart. The sample is small and may not be typical. Grouping trolley orders by route gains
+about 1% on it, not the 8% below. **Everything below used lighter generated orders with no
+carrying limit: trust its comparisons more than its pence.**
+
 **20,000 lines a day costs 19.3p a pick all in**, with 10 pickers live, 8 working robots
 and 30 six-box carts, in 11.6 hours including breaks. **A person with a trolley at 130
 lines an hour costs 18.3p.** Picking itself is cheaper with robots (14.7p, about 180 lines
@@ -15,7 +34,7 @@ robots lose by 1.0p.
 | 15 | 17.1p | 16.6p |
 
 Without robots, grouping six-box trolley orders by route rather than by age is 7-9% faster in
-the model: about 140 lines an hour, 17.0p. Robots should be judged against that as well.
+the model: about 140 lines an hour, 17.0p. Superseded: about 1% on real-shaped orders.
 
 Inputs from the owner: 1.5 x £27,000 per person (£23.79 per hour worked), 6 boxes a cart,
 4 lines a box, crossing the track allowed, 130 lines an hour by hand.

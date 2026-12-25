@@ -13,7 +13,7 @@ import statistics as st
 import sys
 import time
 
-from warehouse_brain.demand import DemandModel
+from warehouse_brain.demand import DemandModel, SampledDemand
 from warehouse_brain.economics import Costs
 from warehouse_brain.manual import manual
 from warehouse_brain.policy import BASELINE, Policy
@@ -302,7 +302,8 @@ def gap():
         x = [q["all_in_pence"] for q in r[i * 4:i * 4 + 4]]
         out[name] = {"all_in_pence": st.mean(x), "low": min(x), "high": max(x),
                      "against_hand": st.mean(x) - Costs().human_pence}
-    # No robots: the same people, but orders grouped by route instead of by age
+    # No robots: the same people, but orders grouped by route instead of by age.
+    # On generated orders only: ``real_orders`` finds a gain of about 1%.
     pair = [[manual(R.but(seed=k), batching=h, boxes=6, tours=60)["per_picker_hour"]
              for h in ("fifo", "matched")] for k in range(1, 7)]
     gain = [b / a for a, b in pair]
@@ -310,6 +311,46 @@ def gap():
     out["trolleys with orders grouped by route"] = {
         "gain": st.mean(gain), "gain_low": min(gain), "gain_high": max(gain), "lines_per_hour": rate,
         "all_in_pence": 100 * Costs().labour_hour / rate}
+    return out
+
+
+SAMPLE = os.path.join("data", "private", "sample_orders.json")
+FAR_FLOOR = os.path.join("data", "private", "floor_far.json")      # far aisles included
+
+
+def real_orders():
+    """Orders shaped on seven real ones, far aisles in, and a limit on carrying."""
+    if not (os.path.exists(SAMPLE) and os.path.exists(FAR_FLOOR)):
+        return {"skipped": "needs the private sample orders"}
+    d, small = SampledDemand(SAMPLE), SampledDemand(SAMPLE, only="small")
+    basket = P.but(lines_per_box=4)                                 # 40 litres, 15 kg
+    push = basket.but(carry_litres=120.0, carry_kg=50.0, units_per_trip=40, lines_per_trip=10)
+    base = RECOMMENDED.but(layout=FAR_FLOOR, demand=d, policy=push)
+    quick = Physics(load_box_s=10, pack_box_s=5)
+    arms = {
+        "hand basket, 40 litres": (base.but(policy=basket), 27),
+        "push trolley": (base, 27),
+        "push trolley, 7 pickers, 7 robots": (base.but(pickers=7, agvs=7, carts=26), 27),
+        "push trolley, 12 pickers, 10 robots": (base.but(pickers=12, agvs=10, carts=34), 27),
+        "push trolley, 16 pickers, 16 robots": (base.but(pickers=16, agvs=16, carts=46), 27),
+        "push trolley, 15 s a box": (base.but(physics=quick), 15),
+        "small items only, hand basket": (base.but(demand=small, policy=basket), 27),
+        "small items only, push trolley": (base.but(demand=small), 27)}
+    seeds = (11, 12, 13)
+    r = pmap(_gap, [(s.but(seed=k), b) for s, b in arms.values() for k in seeds])
+    keep = ("all_in_pence", "pick_labour", "station_labour", "equipment", "clock_h",
+            "lines_per_hour", "metres_per_line", "km_per_picker")
+    out = {}
+    for i, (name, (s, _)) in enumerate(arms.items()):
+        x = r[i * 3:i * 3 + 3]
+        out[name] = {k: st.mean(q[k] for q in x) for k in keep}
+        out[name].update(low=min(q["all_in_pence"] for q in x), high=max(q["all_in_pence"] for q in x),
+                         per_picker_hour=out[name]["lines_per_hour"] / s.pickers)
+    for name, dem in (("trolley model", d), ("trolley model, small items only", small)):
+        for how in ("fifo", "matched"):
+            x = [manual(base.but(seed=k, demand=dem), batching=how, boxes=6, tours=80)
+                 for k in range(1, 7)]
+            out[f"{name}, {how}"] = {k: st.mean(q[k] for q in x) for k in x[0]}
     return out
 
 

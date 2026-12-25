@@ -62,7 +62,7 @@ robot. Events go to `POST /event`, each with a unique `id` (resending is safe):
 |---|---|---|
 | `add_cart`, `add_agv` | start of day | `cart` or `agv`, `slot` |
 | `picker_on`, `picker_off` | phone login | `picker`, `slot` (where they start) |
-| `order` | WMS | `order`, `lines: [{sku, location, qty}]` |
+| `order` | WMS | `order`, `lines: [{sku, location, qty, litres, kg}]` (line totals; the last two are optional and stop a walk carrying too much) |
 | `cart_loaded`, `cart_packed` | depot, pack-off scan | `cart` |
 | `agv_left` | RCS | `agv` has physically left its slot |
 | `agv_arrived` | RCS | `agv`, `slot`; for a carry, after the cart is lowered |

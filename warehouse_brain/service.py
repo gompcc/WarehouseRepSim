@@ -191,7 +191,9 @@ class Brain:
         elif t == "order":
             self.order_names.append(ev["order"])
             c.add_order(len(self.order_names) - 1,
-                        [(l["sku"], self.loc_no[l["location"]], int(l.get("qty", 1)))
+                        [(l["sku"], self.loc_no[l["location"]], int(l.get("qty", 1)),
+                          *((float(l["litres"]), float(l["kg"])) if "litres" in l
+                            and "kg" in l else ()))
                          for l in ev["lines"]])
         elif t == "cart_loaded":
             c.cart_loaded(num("cart"), now)
@@ -225,7 +227,8 @@ class Brain:
         if kind == "load":
             _, cart, boxes = cmd
             return {"do": "load", "cart": self.names["cart"][cart],
-                    "boxes": [self.order_names[o] for o, _ in boxes]}
+                    "boxes": [self.order_names[o] for o, lines in boxes
+                              for _ in range(self.ctl.box_count(lines))]}
         if kind == "walk":
             _, picker, trip = cmd
             w = {"do": "walk", "picker": self.names["picker"][picker], "step": 0,

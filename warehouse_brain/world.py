@@ -94,7 +94,7 @@ class World:
         self.stats = dict(lines=0, walk=0.0, handle=0.0, pause=0.0, wait=0.0,
                           trips=0, metres=0.0, carts=0, stops=0, blocked=0.0,
                           drive=0.0, cycle=0.0, boxes=0, active=0.0,
-                          laden=0.0, empty=0.0, crossings=0, held=0)
+                          laden=0.0, empty=0.0, crossings=0, held=0, orders=0, extra_trips=0)
         self.hourly: list[int] = []
         self.finished_at = 0.0
         self.left_pick = {}
@@ -161,10 +161,10 @@ class World:
             self.now, _, kind, a, b = heapq.heappop(self.heap)
             if getattr(self, "_" + kind)(a, b):
                 self._decide()
-            if self.stats["boxes"] >= total:
+            if self.stats["orders"] >= total:
                 self.finished_at = self.now
                 return self.now
-        raise RuntimeError(f"orders not finished: {self.stats['boxes']}/{total} "
+        raise RuntimeError(f"orders not finished: {self.stats['orders']}/{total} "
                            f"packed at {self.now:.0f}s")
 
     def _feed(self):
@@ -183,8 +183,9 @@ class World:
 
     # -- commands ----------------------------------------------------------
     def _do_load(self, cart, boxes):
-        self.at(self.ph.load_box_s * len(boxes) * self._noise(self.ph.station_noise), "loaded", cart)
-        self.left_pick[cart] = (len(boxes), self.now)
+        n = sum(self.ctl.p.box_count(lines) for _, lines in boxes)
+        self.at(self.ph.load_box_s * n * self._noise(self.ph.station_noise), "loaded", cart)
+        self.left_pick[cart] = (n, self.now, len(boxes))
 
     def _do_move(self, agv, slot):
         a = self.agvs[agv]
@@ -219,6 +220,12 @@ class World:
         first = lay.slot_pt[trip.drops[0][1]]
         t += self._walk_t(w, pt, first, t)
         m += lay.metres(pt, first)
+        for l in trip.lines:                      # too big for one go: back again
+            for _ in range(math.ceil(l.load - 1e-9) - 1):
+                t += self._walk_t(w, first, l.pt, t)
+                t += self._walk_t(w, l.pt, first, t)
+                m += 2 * lay.metres(first, l.pt)
+                self.stats["extra_trips"] += 1
         w.pt = first
         self.stats["metres"] += m
         self.at(t + self._pause(w, t), "at_drop", w)
@@ -297,7 +304,8 @@ class World:
         return True
 
     def _packed(self, cart, _):
-        boxes, t0 = self.left_pick[cart]
+        boxes, t0, orders = self.left_pick[cart]
+        self.stats["orders"] += orders
         self.stats["boxes"] += boxes
         self.stats["carts"] += 1
         self.stats["cycle"] += self.now - t0
@@ -471,7 +479,7 @@ def staff_zones(layout, orders, pickers) -> list[int]:
     work = [0.0] * layout.n_zones
     near = {}
     for o in orders[:1500]:
-        for _, loc, _ in o:
+        for _, loc, *_ in o:
             pt = layout.loc_pt[loc]
             if pt not in near:
                 near[pt] = 14.0 + min(layout.dist[pt][q] for q in pick) / 1.3

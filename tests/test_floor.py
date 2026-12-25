@@ -3,11 +3,12 @@
 Tests marked ``site`` need the private layout file and are skipped without it.
 """
 import copy
+import json
 import random
 
 import pytest
 
-from warehouse_brain.demand import DemandModel
+from warehouse_brain.demand import DemandModel, SampledDemand
 from warehouse_brain.economics import Costs
 from warehouse_brain.flow import BAY, FlowWorld, show
 from warehouse_brain.layout import Layout, from_legacy_map
@@ -163,3 +164,65 @@ def test_owner_numbers():
     lines = [l for o in orders for l in o]
     assert len(lines) / len(orders) == pytest.approx(4.0, abs=0.15)
     assert sum(l[2] for l in lines) / len(lines) == pytest.approx(1.3, abs=0.03)
+
+
+@pytest.fixture()
+def shelves():
+    """The old map with shelves named like the real floor: number, then aisle."""
+    data = copy.deepcopy(from_legacy_map().data)
+    for i, l in enumerate(data["locations"]):
+        l["id"] = f"{i % 40 + 1}{chr(65 + i // 40 % 26)}{chr(65 + i // 1040)}"
+    return Layout(data)
+
+
+@pytest.fixture()
+def sample(tmp_path, shelves):
+    """Made-up orders in the shape of the private ones."""
+    line = lambda loc, q=1, per=1, l=2.0, kg=1.0: dict(
+        location=loc, qty=q, per_case=per, litres=l, kg=kg)
+    ids = [x["id"] + "1" for x in shelves.locations[::97]]       # shelf level 1
+    p = tmp_path / "orders.json"
+    p.write_text(json.dumps([
+        [line(ids[0]), line(ids[1], 25, 10), line("BULK", l=60.0), line(ids[2], l=18.0),
+         line(ids[3], kg=9.0), line(ids[4])],
+        [line(ids[0]), line(ids[5], 3), line(ids[6], 30, 1, 3.0)]]))
+    return str(p)
+
+
+def test_no_walk_carries_more_than_a_person_can(under):
+    p = Policy(lines_per_box=4)
+    rng = random.Random(1)
+    n = len(under.locations)
+    orders = [[(k, rng.randrange(n), 1, rng.choice([1.0, 9.0, 25.0, 90.0]), 2.0)
+               for k in range(rng.randint(1, 12))] for _ in range(150)]
+    w = World(under, p, orders, 10, 10, 30, None, Physics(), 2)
+    trips, walk = [], w._do_walk
+    w._do_walk = lambda k, t: (trips.append(t), walk(k, t))
+    w.run_until_empty(limit=12 * 3600)
+    assert w.stats["lines"] == sum(map(len, orders))
+    assert all(len(t.lines) == 1 or sum(l.load for l in t.lines) <= 1 + 1e-9 for t in trips)
+    # 90 litres in a 40 litre basket: three goes, so two extra round trips each
+    assert w.stats["extra_trips"] == 2 * sum(l[3] == 90.0 for o in orders for l in o)
+
+
+def test_an_order_stays_whole_on_one_cart(under):
+    p = Policy(lines_per_box=4)
+    orders = [[(k, (31 * i + k) % len(under.locations), 1) for k in range(1 + i % 19)]
+              for i in range(120)]
+    w = World(under, p, orders, 8, 8, 26, None, Physics(), 3)
+    carts, load = [], w._do_load
+    w._do_load = lambda c, b: (carts.append(b), load(c, b))
+    w.run_until_empty(limit=12 * 3600)
+    assert sorted(o for b in carts for o, _ in b) == list(range(120))
+    assert all(sum(w.ctl.box_count(l) for _, l in b) <= p.boxes_per_cart for b in carts)
+    assert w.stats["boxes"] == sum(-(-len(o) // 4) for o in orders)
+
+
+def test_sampled_orders_keep_the_shape_of_the_real_ones(sample, shelves):
+    orders = SampledDemand(sample).orders(shelves, 4000, 1)
+    assert {len(o) for o in orders} == {5, 3}                 # BULK left out
+    assert orders == SampledDemand(sample).orders(shelves, 4000, 1)
+    assert len({o[0][:2] for o in orders}) == 1               # in every sample order
+    assert {l[2] for o in orders for l in o} >= {1, 3, 7, 30}  # 25 = 2 cases + 5
+    small = SampledDemand(sample, only="small").orders(shelves, 4000, 1)
+    assert all(l[3] <= 15 and l[4] <= 5 for o in small for l in o)

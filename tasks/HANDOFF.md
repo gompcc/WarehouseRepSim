@@ -33,6 +33,14 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 - Real floor lives in `data/private/floor.json`, rebuilt by `warehouse_brain.floor_export`.
 - Policy re-checked 25 Dec with crossing: `far_value` 1.0, the rest unchanged. Do not re-tune on fewer than 4 paired days.
 
+## LATEST (25 Dec): real-shaped orders change the answer
+Seven real orders arrived (`data/private/sample_orders.json`, private). `SampledDemand` copies
+their shape; `Policy.carry_litres/carry_kg/lines_per_box` limit a walk and keep orders whole.
+Robots 22-24p against 18.3p by hand; hand basket 33p. Trolley model gives 128 lines an hour
+against the owner's 130. Section: `brain_study real_orders`. Findings below predate this.
+- [ ] Owner: are the seven orders typical? They came from a sheet named "Problems to solve".
+- [ ] Owner: a full day of orders in the same format; what pickers carry; who picks BULK.
+
 ## Findings (real floor, 25 Dec inputs; `results/brain/REPORT.md`)
 1. Recommended: 10 pickers live, 8 robots (buy 10), 30 carts: 19.3p all in, 11.6 h.
 2. One shift: 16 pickers, 20 robots, 48 carts: 20.3p, 7.4 h.
@@ -56,7 +64,6 @@ south walking route, stations for four far aisles.
 - [ ] Owner: today's real picks per person-hour, trolley size, boxes per cart.
 - [ ] Owner: RCS / middleware interface document. `HikRcs` is an unverified template.
 - [x] Owner, 25 Dec: 130 lines an hour INCLUDES box work, so 18.3p is the bar to beat.
-- [ ] Owner: are trolley orders already grouped by route? If not, that alone gives ~17.0p.
 - [ ] Owner: time 30 boxes on and off (27 s assumed; 21 s is break-even).
 - [ ] The narrated video (24 Dec) shows the OLD numbers.
 - [ ] Live service: short picks, carts moved by hand, robot withdrawn mid-mission, auth.

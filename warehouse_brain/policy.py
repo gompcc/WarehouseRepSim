@@ -13,6 +13,8 @@ from dataclasses import dataclass, replace
 class Policy:
     # --- building a cart -------------------------------------------------
     boxes_per_cart: int = 6      # given (owner, 25 Dec)
+    lines_per_box: int = 0          # >0: an order fills several boxes, all on one
+                                    # cart; 0: every order is one box
     match_orders: bool = True       # put orders that share areas on one cart
     order_pool: int = 60            # how many waiting orders to choose from
     # --- where a cart stops ----------------------------------------------
@@ -27,6 +29,8 @@ class Policy:
     # --- what a picker does next -------------------------------------------
     lines_per_trip: int = 6         # lines carried per walk
     units_per_trip: int = 15        # what one person can hold or carry in a tote
+    carry_litres: float = 40.0      # what one walk can hold, when the size of
+    carry_kg: float = 15.0          # each line is known
     multi_cart: bool = True         # one walk may serve several carts
     carts_per_trip: int = 6         # most carts one walk may serve
     far_value: float = 1.0          # extra worth of a line 20 m from its cart
@@ -61,6 +65,11 @@ class Policy:
     handle_drop: float = 4.0
     agv_tile_s: float = 1.0
     lift_s: float = 5.0
+
+    def box_count(self, lines) -> int:
+        """Boxes an order of these lines fills."""
+        n = self.lines_per_box
+        return max(1, -(-len(lines) // n)) if n else 1
 
     def but(self, **kw) -> "Policy":
         return replace(self, **kw)
