@@ -3,8 +3,8 @@
 ## Latest: real cart loads, 120 lines an hour by hand (25 December, late)
 
 By hand is **19.8p** (120 lines an hour, box work included). Robots cost **21.6p** with walks
-that serve several carts, about **25.1p** run as the exports suggest, and between 19p and 23p
-once the guesses are varied. Buy no more robots yet.
+that serve several carts, about **25.1p** run as the exports suggest, and 20.5-21.6p
+across other draws of the unknown product sizes. The owner confirms about 6 boxes a trolley. Buy no more robots yet.
 `python -m experiments.brain_study path crews drivers doubts one_shift real_flow check_today`
 
 **Terms, both sides:** pence per hour worked, no paid breaks or part shifts, 27 s a box. Demand
@@ -30,7 +30,7 @@ line (12.6) are fitted so that a six-box trolley gives 120 an hour.
 
 | What could move the plan's 21.6p | Robots |
 |---|---|
-| Trolley carries one job, or 12 boxes, at 120 an hour | 19.7p, 23.3p |
+| Trolley carries one job, or 12 boxes, at 120 an hour (owner: about 6, as modelled) | 19.7p, 23.3p |
 | Six other draws of the unknown product sizes | 20.5-21.3p |
 | The simulated 16 December file (by hand 18.8p on it) | 19.0p |
 

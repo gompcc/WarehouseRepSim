@@ -38,11 +38,11 @@ Top of `results/brain/REPORT.md` is current; so is the report page. Real days ar
 `data/private/days/`. `_real()` = the plan, `_today()` = as exports suggest, `_boxes()` = the
 simulated 16 December file, a cross-check only. Never mix files between arms, and keep robots
 and by hand on the same terms (`_day`).
-Plan 21.6p, today 25.1p (modelled), by hand 19.8p, plausible range 19-23p.
+Plan 21.6p, today 25.1p (modelled), by hand 19.8p, 20.5-21.6p across size draws.
+Owner confirmed: a trolley carries about 6 boxes at 120 an hour, as modelled.
 The live service now has tokens, manual fixes (`cart_moved`, `agv_removed`, `short`), a
 rules fingerprint on its journal, and per-robot RCS retries.
-- [ ] Owner: how many people picked on 17 and 22 Dec; boxes and lines on a trolley at 120 an
-      hour; litres and kg per stock code; one full day; time 30 boxes and 100 picks.
+- [ ] Owner: how many people picked on 17 and 22 Dec; litres and kg per stock code; one full day; time 30 boxes and 100 picks.
 
 ## LATEST (25 Dec, later): audit and focus list
 Owner confirmed the orders are typical. Shelving gaps and a stranded last cart fixed;
