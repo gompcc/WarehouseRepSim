@@ -4,6 +4,7 @@ Tests marked ``site`` need the private layout file and are skipped without it.
 """
 import copy
 import json
+import os
 import random
 
 import pytest
@@ -226,3 +227,58 @@ def test_sampled_orders_keep_the_shape_of_the_real_ones(sample, shelves):
     assert {l[2] for o in orders for l in o} >= {1, 3, 7, 30}  # 25 = 2 cases + 5
     small = SampledDemand(sample, only="small").orders(shelves, 4000, 1)
     assert all(l[3] <= 15 and l[4] <= 5 for o in small for l in o)
+
+
+def test_audit_passes_a_sound_floor_and_catches_a_picker_who_teleports(shelves, sample):
+    from warehouse_brain import audit as A
+    from warehouse_brain import runner
+    s = runner.RECOMMENDED.but(demand=SampledDemand(sample), policy=Policy(lines_per_box=4),
+                               layout="audit-test", pickers=8, agvs=8, carts=26)
+    runner._LAYOUTS["audit-test"] = shelves
+    r = A.audit(s, lines=600)
+    r["problems"].pop("aisles are entered and left at the mouth only", None)  # made-up names
+    assert not r["problems"], r["problems"]
+    assert min(r["checked"].values()) > 0 and len(r["checked"]) >= 24
+
+    class Cheat(A.AuditWorld):                    # a picker teleports now and then
+        def _do_walk(self, k, trip):
+            if self.stats["trips"] == 20:
+                self.people[k].pt = trip.lines[0].pt
+            super()._do_walk(k, trip)
+    real, A.AuditWorld = A.AuditWorld, Cheat
+    try:
+        assert "a picker starts each leg where the last one ended" in A.audit(s, 600)["problems"]
+    finally:
+        A.AuditWorld = real
+
+
+@pytest.mark.skipif(not os.path.exists("data/private/floor_far.json"), reason="private floor")
+def test_the_real_floor_has_no_short_cuts_through_aisles():
+    from warehouse_brain import audit as A
+    from warehouse_brain import runner
+    s = runner.RECOMMENDED.but(layout="data/private/floor_far.json")
+    r = A.audit(s, lines=1500)
+    assert not r["problems"], r["problems"]
+    d = copy.deepcopy(runner.layout_for(s.layout).data)
+    gap = {tuple(c) for l in d["locations"] if l["id"].endswith("SE")
+           for c in [(x, l["stand"][1]) for x in range(l["stand"][0] - 2, l["stand"][0] + 3)]
+           if l["stand"][1] % 2}
+    d["racks"] = [c for c in d["racks"] if tuple(c) not in gap]      # the fault we once had
+    runner._LAYOUTS["holed"] = Layout(d)
+    assert "aisles are entered and left at the mouth only" in A.audit(
+        s.but(layout="holed"), lines=1500)["problems"]
+
+
+@pytest.mark.skipif(not (os.path.exists("data/private/floor_far.json") and
+                         os.path.exists("data/private/sample_orders.json")),
+                    reason="private floor and orders")
+def test_the_last_cart_gets_out_when_empties_fill_the_depot():
+    """With 52 carts, emptied ones once blocked pack-off for good at day end.
+    Only a whole day shows it, so this replays the one that failed."""
+    lay = layout_for("data/private/floor_far.json")
+    p = RECOMMENDED.policy.but(lines_per_box=4, carry_litres=120.0, carry_kg=50.0,
+                               units_per_trip=40, lines_per_trip=10)
+    orders = SampledDemand("data/private/sample_orders.json").orders(lay, 20_000, 12)
+    w = World(lay, p, orders, 20, 18, 52, None, Physics(), 12)
+    w.run_until_empty(limit=12 * 3600)
+    assert w.stats["orders"] == len(orders)

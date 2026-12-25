@@ -225,6 +225,9 @@ class World:
                 t += self._walk_t(w, first, l.pt, t)
                 t += self._walk_t(w, l.pt, first, t)
                 m += 2 * lay.metres(first, l.pt)
+                h = ph.handle_drop * self._noise(ph.handle_noise)   # one more set-down
+                self.stats["handle"] += h
+                t += h
                 self.stats["extra_trips"] += 1
         w.pt = first
         self.stats["metres"] += m

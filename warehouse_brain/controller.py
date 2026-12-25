@@ -382,6 +382,9 @@ class Controller:
         """Pick bays that may store an empty cart. Stored carts must leave
         every station *keep* working bays, or loaded carts could never get in."""
         free = self._free("pick", slot, now)
+        if not self.pool and not any(c.later or c.state == LOADED
+                                     for c in self.carts.values()):
+            return free                # nothing left to pick: every bay is spare
         if len(free) < 10:
             return []
         open_ = {}

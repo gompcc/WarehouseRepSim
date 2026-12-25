@@ -78,6 +78,9 @@ class SampledDemand:
     spread: int = 12
     exact: float = 0.1          # share of lines that keep their exact shelf
     only: str = "all"           # 'small': light, compact lines outside the far aisles
+    near: float = 0.0           # share of lines re-slotted to the quarter of shelves
+                                # closest to a cart stop (0: products stay put)
+    size: float = 1.0           # scales every line's litres and kilograms
     popularity: str = "sampled"
 
     def orders(self, layout, total_lines: int, seed: int) -> list[list[tuple]]:
@@ -93,6 +96,10 @@ class SampledDemand:
             shelf[aisle, int(n)] = i
             by.setdefault(aisle, []).append(int(n))
         every = [i for i in range(len(layout.locations))]
+        stops = [layout.slot_pt[i] for i, s in enumerate(layout.slots) if s.kind == "pick"]
+        close = sorted(every, key=lambda i: min(layout.dist[layout.loc_pt[i]][p] for p in stops)
+                       )[:len(every) // 4] if self.near else []
+        move = random.Random(seed * 104_729 + 5)
         rng = random.Random(seed * 7919 + 13)
 
         def place(loc, exact):
@@ -107,9 +114,11 @@ class SampledDemand:
 
         def line(l, exact=False):
             loc, per, q = place(l["location"], exact), max(1, l["per_case"]), l["qty"]
+            if self.near and move.random() < self.near:
+                loc = move.choice(close)
             moves = q // per + q % per                 # whole cases move as one
             return ((l["location"] if exact else loc), loc, moves,
-                    q * l["litres"], q * l["kg"])
+                    q * l["litres"] * self.size, q * l["kg"] * self.size)
 
         in_all = [l for l in book[0] if all(any(x["location"] == l["location"]
                                                 for x in o) for o in book)]

@@ -33,12 +33,18 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 - Real floor lives in `data/private/floor.json`, rebuilt by `warehouse_brain.floor_export`.
 - Policy re-checked 25 Dec with crossing: `far_value` 1.0, the rest unchanged. Do not re-tune on fewer than 4 paired days.
 
-## LATEST (25 Dec): real-shaped orders change the answer
+## LATEST (25 Dec, later): audit and focus list
+Owner confirmed the orders are typical. Shelving gaps and a stranded last cart fixed;
+`audit.py` checks every movement. `floor.json` and `floor_far.json` (private) were rebuilt.
+Ranking and path to 18.3p: top of `results/brain/REPORT.md`. Real-order runs use `_real()` in
+`experiments/brain_study.py`. The video still quotes old prices.
+- [ ] Owner: time 30 boxes on and off, and 100 picks; confirm which aisle ends are closed.
+
+## EARLIER (25 Dec): real-shaped orders change the answer
 Seven real orders arrived (`data/private/sample_orders.json`, private). `SampledDemand` copies
 their shape; `Policy.carry_litres/carry_kg/lines_per_box` limit a walk and keep orders whole.
 Robots 22-24p against 18.3p by hand; hand basket 33p. Trolley model gives 128 lines an hour
 against the owner's 130. Section: `brain_study real_orders`. Findings below predate this.
-- [ ] Owner: are the seven orders typical? They came from a sheet named "Problems to solve".
 - [ ] Owner: a full day of orders in the same format; what pickers carry; who picks BULK.
 
 ## Findings (real floor, 25 Dec inputs; `results/brain/REPORT.md`)

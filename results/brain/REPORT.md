@@ -1,5 +1,33 @@
 # Cost per pick with cart robots: findings (25 December inputs)
 
+## Latest: what to focus on, after a physics audit
+
+The owner says the seven orders are typical. Robots 21.9-24.0p, by hand 18.3p.
+`python -m experiments.brain_study drivers path ceiling real_flow`
+
+| Input (good to bad) | Swing, robots | Swing, by hand |
+|---|---|---|
+| Litres back per walk, 200 to 40 | 12.1p | does not apply |
+| Seconds a box, 15 to 40 | 6.0p | 2.4p |
+| Lines a box, 6 to 3 | 5.1p | 4.8p |
+| Robots for 10 pickers, 13 to 7 | 4.4p | - |
+| Cost of a person, +/-10% | 4.4p | 3.7p |
+| Seconds a line, 7 to 13 | 3.8p | 4.1p |
+| Order volume, half to 1.5 times | 3.2p | not modelled |
+| Lines a day; walking speed; chats | 1.6; 1.6; 1.4p | -; 1.8; 1.4p |
+| Robot speed; slotting; crossing; robot price | 1.1; 0.9; 0.5; 0.4p | -; 0.5; -; - |
+
+* Quicker boxes, slotting and quicker picks take robots to 17.2p, but people to 14.6p.
+* The box depot caps output near 2,100-2,300 lines an hour at 27 s a box; 2,780 at 15 s.
+  One shift needs 2,790.
+* `warehouse_brain/audit.py` follows every picker, cart and robot: 2.7 million checks over
+  four days, no errors. Faults found and fixed: gaps in some shelving that 6% of walking legs
+  used (about 0.1p), and a last cart stranded when 52 carts filled the depot.
+* Still simplified: pickers pass in an aisle for free, heavy items take no longer, depot
+  staff are not paid for waiting.
+
+## Real-shaped orders, first run (before the audit fixes)
+
 **On orders shaped like seven real ones, robots cost 22-24p a pick against 18.3p by hand
 (130 lines an hour, box work included). They do not pay on this evidence.**
 

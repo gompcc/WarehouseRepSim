@@ -168,26 +168,34 @@ def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
                 barriers.add((x, y))
 
     racks, open_cells, locations = set(), set(), []
-    for a in ends:                                       # racking either side
-        ax, ay, dx, dy = a["x"] / 1000, a["y"] / 1000, a["dx"], a["dy"]
-        for k in range(int(a["len"] / CELL) + 2):
-            c = cell(ax + dx * k * CELL, ay + dy * k * CELL)
+    for a in sorted(ends, key=lambda a: a["dy"] != 0):   # racking either side
+        bx, by = cell(a["x"] / 1000, a["y"] / 1000)
+        dx, dy = a["dx"], -a["dy"]                       # grid steps, y down
+        side_of = lambda c, n: (c[0] + n * abs(dy), c[1] + n * abs(dx))
+        # Whole grid steps from the mouth: rounding each point on its own left
+        # gaps in the shelving that people walked through
+        steps = lambda m: int(m / CELL + 0.5)
+        last = steps((a["cols"] - 0.5) * pitch)
+        # Lengths are assumed. One that would run into another aisle stops short
+        # of its shelving: the export shows no way through
+        room = next((k for k in range(1, last + 1)
+                     if (bx + dx * k, by + dy * k) in open_cells), last + 5) - 4
+        squeeze = min(1.0, room / last) if last else 1.0
+        last = min(last, room)
+        for k in range(last + 1):
+            c = (bx + dx * k, by + dy * k)
             open_cells.add(c)
-            for side in (1, -1):
-                racks.add((c[0] + side * abs(dy), c[1] + side * abs(dx)))
-                racks.add((c[0] + 2 * side * abs(dy), c[1] + 2 * side * abs(dx)))
-        if not open_ends:                                # dead end
-            k = int(a["len"] / CELL) + 2
-            racks.add(cell(ax + dx * k * CELL, ay + dy * k * CELL))
+            racks.update(side_of(c, n) for n in (-2, -1, 1, 2))
+        if not open_ends:                                # closed right behind the last shelf
+            racks.update(side_of((bx + dx * (last + 1), by + dy * (last + 1)), n)
+                         for n in (-2, -1, 0, 1, 2))
         for s in range(a["range_min"], a["top"] + 1):
-            m = ((s - a["range_min"]) // 2 + 0.5) * pitch
-            c = cell(ax + dx * m, ay + dy * m)
-            while c in barriers:                         # aisle meets the track
-                m -= CELL
-                c = cell(ax + dx * m, ay + dy * m)
-            side = 1 if s % 2 else -1
+            k = min(last, steps(((s - a["range_min"]) // 2 + 0.5) * pitch * squeeze))
+            while (bx + dx * k, by + dy * k) in barriers:       # aisle meets the track
+                k -= 1
+            c = (bx + dx * k, by + dy * k)
             locations.append({"id": f"{s}{a['aisle']}", "level": 1, "stand": list(c),
-                              "rack": [c[0] + side * abs(dy), c[1] + side * abs(dx)]})
+                              "rack": list(side_of(c, 1 if s % 2 else -1))})
     slot_cells = {tuple(s["cell"]) for s in slots}
     racks -= open_cells | slot_cells
     over = {c for c in barriers if c[1] >= north + LOOP_FROM} - slot_cells if crossing else set()

@@ -36,7 +36,8 @@ def route(D, start, stops, end):
 def manual(s: Scenario, costs: Costs = Costs(), batching: str = "fifo",
            boxes: int = 6, tours: int = 250, handover_s: float = 13.0) -> dict:
     """Lines per person-hour and pence per pick for trolley picking."""
-    lay = layout_for(s.layout + ":no_track" if s.layout.endswith(".json") else "no_track")
+    lay = layout_for(s.layout.split(".json")[0] + ".json:no_track" if ".json" in s.layout
+                     else "no_track")            # no robots, so nowhere is closed off
     D, ph = lay.dist, s.physics
     orders = s.demand.orders(lay, 40 * boxes * tours + 4000, s.seed)
     depot = lay.slot_pt[next(i for i, x in enumerate(lay.slots) if x.kind == "depot")]
