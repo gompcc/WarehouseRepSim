@@ -1,0 +1,44 @@
+{
+ "4 pickers": {
+  "lines_per_hour": 448.6666666666667,
+  "per_picker_hour": 112.16666666666667,
+  "lines_per_trip": 2.7930453507299875,
+  "metres_per_line": 17.41536475733587
+ },
+ "5 pickers": {
+  "lines_per_hour": 586.6666666666666,
+  "per_picker_hour": 117.33333333333333,
+  "lines_per_trip": 2.8123524655383805,
+  "metres_per_line": 17.098204195078566
+ },
+ "6 pickers": {
+  "lines_per_hour": 693.5,
+  "per_picker_hour": 115.58333333333333,
+  "lines_per_trip": 2.7606970088824676,
+  "metres_per_line": 16.94744426452531
+ },
+ "7 pickers": {
+  "lines_per_hour": 807.6666666666666,
+  "per_picker_hour": 115.38095238095238,
+  "lines_per_trip": 2.7354247789422357,
+  "metres_per_line": 17.02127677069214
+ },
+ "8 pickers": {
+  "lines_per_hour": 924.6666666666666,
+  "per_picker_hour": 115.58333333333333,
+  "lines_per_trip": 2.73036758197162,
+  "metres_per_line": 16.766399978898026
+ },
+ "10 pickers": {
+  "lines_per_hour": 1205.3333333333333,
+  "per_picker_hour": 120.53333333333333,
+  "lines_per_trip": 2.781380437232364,
+  "metres_per_line": 16.269771567178317
+ },
+ "the plan, 10 pickers": {
+  "lines_per_hour": 1479.3333333333333,
+  "per_picker_hour": 147.93333333333334,
+  "lines_per_trip": 5.476446231055074,
+  "metres_per_line": 9.782315740733942
+ }
+}

@@ -15,8 +15,20 @@ import urllib.request
 import uuid
 
 
+class AlreadySent(Exception):
+    """The RCS says it already holds this mission: a resend after a lost reply."""
+
+
+class Refused(Exception):
+    """The RCS answered and said no to this one mission. Others may still go."""
+
+
 class RcsAdapter:
-    """Interface. ``mission`` is unique, so a resend can never double-move."""
+    """Interface. ``mission`` is unique, so a resend can never double-move.
+
+    Raise ``AlreadySent`` when the RCS already has the mission, ``Refused`` when it
+    rejects this one, and anything else when it cannot be reached at all.
+    """
 
     def move(self, mission: str, agv: str, slot: str) -> None:
         raise NotImplementedError
@@ -50,7 +62,9 @@ class HikRcs(RcsAdapter):
 
     def __init__(self, base_url: str, slot_codes: dict[str, str],
                  move_type: str, carry_type: str, client: str = "wbrain",
-                 timeout: float = 3.0) -> None:
+                 timeout: float = 3.0, duplicate_codes: tuple = ()) -> None:
+        # duplicate_codes: reply codes that mean "I already have this taskCode"
+        self.duplicate_codes = {str(c) for c in duplicate_codes}
         self.url = base_url.rstrip("/") + "/genAgvSchedulingTask"
         self.codes, self.client, self.timeout = slot_codes, client, timeout
         self.move_type, self.carry_type = move_type, carry_type
@@ -67,8 +81,11 @@ class HikRcs(RcsAdapter):
             self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             reply = json.loads(r.read() or b"{}")
-        if str(reply.get("code", "0")) != "0":
-            raise RuntimeError(f"RCS refused mission {mission}: {reply}")
+        code = str(reply.get("code", "0"))
+        if code in self.duplicate_codes:
+            raise AlreadySent(mission)
+        if code != "0":
+            raise Refused(f"RCS refused mission {mission}: {reply}")
 
     def move(self, mission, agv, slot):
         self._send(mission, agv, slot, self.move_type)

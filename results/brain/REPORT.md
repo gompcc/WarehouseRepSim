@@ -1,6 +1,49 @@
-# Cost per pick with cart robots: findings (25 December inputs)
+# Cost per pick with cart robots: findings
 
-## Latest: what to focus on, after a physics audit
+## Latest: real cart loads, 120 lines an hour by hand (25 December, late)
+
+By hand is **19.8p** (120 lines an hour, box work included). Robots cost **21.6p** with walks
+that serve several carts, about **25.1p** run as the exports suggest, and between 19p and 23p
+once the guesses are varied. Buy no more robots yet.
+`python -m experiments.brain_study path crews drivers doubts one_shift real_flow check_today`
+
+**Terms, both sides:** pence per hour worked, no paid breaks or part shifts, 27 s a box. Demand
+is the carts of two real mornings (3,805 lines, 246 jobs), repeated to 20,000 lines. Seconds a
+line (12.6) are fitted so that a six-box trolley gives 120 an hour.
+
+| 10 pickers, 12 robots, one change at a time | Robots | By hand |
+|---|---|---|
+| As it seems to run: about 3 lines a walk | 25.1p | 19.8p |
+| + walks serving several carts, 120 litres | 21.6p | 19.8p |
+| + 15 s a box | 19.7p | 17.9p |
+| + fast sellers by the stops | 18.7p | 16.8p |
+| + 10 s a line | 16.9p | 15.0p |
+
+| Biggest inputs (good to bad) | Swing, robots | By hand |
+|---|---|---|
+| Litres back per walk, 200 to 40 | 6.7p | - |
+| Robots for 10 pickers, 12 to 7 | 6.1p | - |
+| Seconds a line, 10 to 16 | 4.3p | 4.2p |
+| Cost of a person, +/-10% | 4.1p | 4.0p |
+| Seconds a box, 15 to 40 | 3.7p | 4.0p |
+| Several carts a walk, or one | 3.6p | - |
+
+| What could move the plan's 21.6p | Robots |
+|---|---|
+| Trolley carries one job, or 12 boxes, at 120 an hour | 19.7p, 23.3p |
+| Six other draws of the unknown product sizes | 20.5-21.3p |
+| The simulated 16 December file (by hand 18.8p on it) | 19.0p |
+
+* One shift needs 2,790 lines an hour worked. 20 pickers and 22 robots reach 2,508; with carts
+  topped up to six boxes, 2,816 at 22.5p. At 10 pickers topping up saves only 0.1p.
+* `audit.py`: 2.6 million checks over four days, no errors.
+* An independent review found that an earlier draft used the simulated file for its headline,
+  charged breaks and box time unevenly, and credited cart filling with a change of file. It
+  also found the live-service faults now covered by `tests/test_brain.py`.
+
+**Everything below is older: 130 lines an hour, generated orders, uneven terms.**
+
+## Earlier: what to focus on, after a physics audit
 
 The owner says the seven orders are typical. Robots 21.9-24.0p, by hand 18.3p.
 `python -m experiments.brain_study drivers path ceiling real_flow`

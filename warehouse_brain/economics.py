@@ -24,7 +24,7 @@ class Costs:
     overtime: float = 1.5              # rate for running past a block
     paid_break_min: float = 20.0       # per shift, on top of chats and water
     station_s_per_box: float = 27.0    # putting a box on (20 s), taking it off (7 s)
-    human_lines_per_hour: float = 130.0    # given: trolley picking, all in
+    human_lines_per_hour: float = 120.0    # given: trolley picking, all in
 
     @property
     def employer_cost(self) -> float:

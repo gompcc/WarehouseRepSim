@@ -101,6 +101,11 @@ def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
              if a in idx and b in idx]
     slots, names = [], {}
     counts: dict[str, int] = {}
+    lane: dict[str, float] = {}
+
+    def leg_mm(a, b):
+        return mm.get((a, b)) or 1.17 * math.hypot(
+            pts[a]["coo_x"] - pts[b]["coo_x"], pts[a]["coo_y"] - pts[b]["coo_y"])
     order = sorted(use, key=lambda c: (area[c], pts[c]["coo_y"], pts[c]["coo_x"]))
     size = {a: sum(area[c] == a for c in use) for a in PICK}
     for c in order:
@@ -113,6 +118,14 @@ def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
                               key=lambda t: pts[t]["coo_x"])]
             outs = outs or [min((t for t in near if pts[t]["coo_x"] >= x),
                                 key=lambda t: pts[t]["coo_x"])]
+        for t in [] if outs else d["out_to"]:            # leaves by a lane of its own
+            far = leg_mm(c, t)
+            while t not in idx and len(out_.get(t, [])) == 1:
+                far += leg_mm(t, out_[t][0])
+                t = out_[t][0]
+            if t in idx:
+                outs, lane[c] = [t], far
+                break
         if not ins or not outs:
             continue
 
@@ -120,6 +133,7 @@ def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
             return mm.get((a, b)) or 1.17 * math.hypot(
                 pts[a]["coo_x"] - pts[b]["coo_x"], pts[a]["coo_y"] - pts[b]["coo_y"])
         i = min(ins, key=lambda t: leg(t, c))
+        tail = lane.get(c, 0.0)
         o = min(outs, key=lambda t: leg(c, t))
         k = counts[area[c]] = counts.get(area[c], 0) + 1
         st = ""
@@ -131,7 +145,7 @@ def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
         names[c] = len(slots)
         slots.append({"id": f"{area[c]}-{k}", "kind": use[c], "station": st,
                       "cell": list(at(c)), "access": idx[i], "spur": leg(i, c) / 1000,
-                      "exit": idx[o], "spur_out": leg(c, o) / 1000})
+                      "exit": idx[o], "spur_out": leg(c, o) / 1000 if not tail else tail / 1000})
     under, cross = [], []
     for (a, b), m in mm.items():
         if a in names and b in names and a < b:

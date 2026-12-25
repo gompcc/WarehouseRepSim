@@ -154,6 +154,9 @@ class Controller:
     def cart_arrived(self, agv: int, cart: int, slot: int, now: float) -> None:
         """Cart lowered into its slot; the AGV stays underneath, idle."""
         self.agv_arrived(agv, slot, now)
+        self._cart_down(cart, slot, now)
+
+    def _cart_down(self, cart, slot, now):
         c = self.carts[cart]
         c.slot, c.dest, c.agv_coming, c.since, c.eta = slot, None, None, now, now
         self.slot_cart[slot] = cart
@@ -180,15 +183,68 @@ class Controller:
         k.pt, k.busy, k.since, k.trip = pt, False, now, None
         self.zone_dirty[k.zone] = True
 
-    def picker_left(self, picker: int) -> None:
-        """Picker logged off or went silent: hand their unpicked work back."""
+    def picker_left(self, picker: int, dropped: int = 0) -> None:
+        """Picker logged off or went silent: hand their unfinished work back.
+        *dropped*: how many of the current walk's drops they had already made."""
         k = self.pickers.pop(picker)
-        for trip in ([k.trip] if k.trip else []) + k.queue:
-            for l in trip.lines:
+        back = [ls for _, _, ls in k.trip.drops[dropped:]] if k.trip else []
+        for ls in back + [t.lines for t in k.queue]:
+            for l in ls:
                 c = self.carts[l.cart]
                 c.in_hand -= 1
                 c.open.append(l)
         self.zone_dirty[k.zone] = True
+
+    # -- put right by hand -------------------------------------------------
+    def hand_slot_problem(self, cart: int, slot: int) -> str | None:
+        """Why a person may not put this cart in that slot, or None if they may."""
+        c, kind = self.carts[cart], self.layout.slots[slot].kind
+        if self.slot_cart[slot] not in (None, cart) or self.slot_res[slot] not in (None, cart):
+            return "that slot is taken or promised to another cart"
+        if (c.open or c.in_hand) and kind != "pick":
+            return "that cart is still being picked: put it in a pick slot"
+        if c.state == LOADING and kind != "depot" or c.state == PACKING and kind != "pack":
+            return f"that cart is still {c.state}"
+        if kind == "pack" and c.state != PACKING and (c.later or not c.full):
+            return "only finished carts may go to the pack-off"
+        return None
+
+    def cart_moved(self, cart: int, slot: int, now: float) -> None:
+        """A person pushed a cart that no robot was working on to another slot."""
+        c = self.carts[cart]
+        self.slot_cart[c.slot] = None
+        if c.state in (LOADING, PACKING):
+            c.slot, self.slot_cart[slot] = slot, cart
+        else:
+            self._cart_down(cart, slot, now)
+        self._redirect(cart, slot)
+
+    def agv_removed(self, agv: int, cart_slot: int | None, now: float) -> int | None:
+        """A robot failed and was taken off the floor. A cart it was carrying was
+        put down by hand in *cart_slot*. Returns that cart, if there was one."""
+        a, moved = self.agvs.pop(agv), None
+        if a.slot is not None:
+            self.slot_agv[a.slot] = self.slot_clear_at[a.slot] = None
+        for c in self.carts.values():
+            if c.agv_coming != agv:
+                continue
+            c.agv_coming = None
+            if c.state == MOVING:
+                self.slot_res[c.dest] = None
+                if c.slot is not None:
+                    self.slot_cart[c.slot] = None
+                self._cart_down(c.id, cart_slot, now)
+                self._redirect(c.id, cart_slot)
+                moved = c.id
+            elif c.kind_dest:
+                self.slot_res[c.kind_dest[0]] = c.kind_dest = None
+        return moved
+
+    def _redirect(self, cart, slot):
+        """Walks already under way must drop at the cart's new place."""
+        for k in self.pickers.values():
+            for t in ([k.trip] if k.trip else []) + k.queue:
+                t.drops = [(c, slot if c == cart else s, ls) for c, s, ls in t.drops]
 
     # ------------------------------------------------------------------
     # What to do next
@@ -240,7 +296,7 @@ class Controller:
         chosen = [self.pool.pop(0)]
         room = self.p.boxes_per_cart - self.box_count(chosen[0][1])
         acc = self._order_vec(*chosen[0]) if self.p.match_orders else None
-        while room > 0:
+        while room > 0 and len(chosen) < self.p.orders_per_cart:
             fits = [i for i, (_, lines) in enumerate(self.pool[:self.p.order_pool])
                     if self.box_count(lines) <= room]
             if not fits:
@@ -829,13 +885,10 @@ class PlanTables:
         return min(subset, key=lambda k: (d[k], k))
 
 
-_CACHE: dict = {}
-
-
 def plan_tables(layout, policy) -> PlanTables:
-    key = (id(layout), policy.stop_cost, policy.walk_speed, policy.lines_per_trip)
-    if key not in _CACHE:
-        if len(_CACHE) > 8:
-            _CACHE.clear()
-        _CACHE[key] = PlanTables(layout, policy)
-    return _CACHE[key]
+    """Kept on the layout itself, so one layout can never get another's tables."""
+    mine = layout.__dict__.setdefault("_plan_tables", {})
+    key = (policy.stop_cost, policy.walk_speed, policy.lines_per_trip)
+    if key not in mine:
+        mine[key] = PlanTables(layout, policy)
+    return mine[key]

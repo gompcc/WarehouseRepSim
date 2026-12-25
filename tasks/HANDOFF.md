@@ -17,7 +17,7 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
   One walking zone. Marked points every 8-12 m cost the same: recommend those for safety.
   Variants: `SITE + ":gates8"`, `SITE + ":no_crossing"`.
 - **Owner's numbers, 25 Dec:** 1.5 x £27,000 per person, 6 boxes a cart, 4 lines a box,
-  130 lines an hour by hand as the comparison.
+  **120** lines an hour by hand as the comparison (was 130; includes box work).
 - RCS (owner, 24 Dec): a job cannot be changed or cancelled once running. The link is
   partly improvised: robot error codes are **read off the screen, not returned by the
   API**. Treat faults as late or missed: detect trouble from missing progress as well.
@@ -33,13 +33,16 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 - Real floor lives in `data/private/floor.json`, rebuilt by `warehouse_brain.floor_export`.
 - Policy re-checked 25 Dec with crossing: `far_value` 1.0, the rest unchanged. Do not re-tune on fewer than 4 paired days.
 
-## NOW (25 Dec, evening): aisles are open at both ends (owner)
-Floors rebuilt with `open_ends=True`; result files re-run; the report page and REPORT.md still
-show the closed-aisle figures. Open: robots 21.7p (7 pickers), 23.1p (10), 26.8p (16); hand 18.3p.
-Eight robots no longer keep up with 10 pickers, so RECOMMENDED is now 10 robots, 34 carts.
-If days look like the live cart (66 light lines): robots 15.3p, hand 12.0p.
-- [ ] Owner has three CSVs (two real days of picking by cart, one simulated by box) that have
-      not reached the session. Once here: replace generated days, re-run, update the report.
+## NOW (25 Dec, late): real cart loads, 120 an hour, independently reviewed
+Top of `results/brain/REPORT.md` is current; so is the report page. Real days are private, in
+`data/private/days/`. `_real()` = the plan, `_today()` = as exports suggest, `_boxes()` = the
+simulated 16 December file, a cross-check only. Never mix files between arms, and keep robots
+and by hand on the same terms (`_day`).
+Plan 21.6p, today 25.1p (modelled), by hand 19.8p, plausible range 19-23p.
+The live service now has tokens, manual fixes (`cart_moved`, `agv_removed`, `short`), a
+rules fingerprint on its journal, and per-robot RCS retries.
+- [ ] Owner: how many people picked on 17 and 22 Dec; boxes and lines on a trolley at 120 an
+      hour; litres and kg per stock code; one full day; time 30 boxes and 100 picks.
 
 ## LATEST (25 Dec, later): audit and focus list
 Owner confirmed the orders are typical. Shelving gaps and a stranded last cart fixed;

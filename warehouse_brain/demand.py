@@ -135,6 +135,85 @@ class SampledDemand:
 
 
 @dataclass
+class RealDays:
+    """Cart loads exactly as the WMS built them, from its picking exports.
+
+    One "order" is one job: everything that rode on one cart. With *by_box* it
+    is one box instead, so the dispatcher may fill carts itself. Jobs are drawn
+    at random, with repeats, until there are enough lines. The exports hold no
+    sizes, so litres and kilograms come from *sizes* (see ``SampledDemand``):
+    the same shelf if it is there, else a random cart-sized product.
+    """
+    files: tuple
+    sizes: str
+    by_box: bool = False
+    size: float = 1.0           # scales every line's litres and kilograms
+    reslot: float = 0.0         # this share of shelves, the busiest, move beside the stops
+    size_seed: int = 99         # which products get which unknown size
+    popularity: str = "real"
+
+    def groups(self) -> list[list[tuple]]:
+        out = []
+        for path in self.files:
+            rows = {}
+            with open(path, newline="") as f:
+                for r in csv.DictReader(f):
+                    key = r.get("box_id", "") if self.by_box else r["job_id"]
+                    if key:
+                        rows.setdefault(key, []).append((r["location"].upper(), int(r["qty"])))
+            out += rows.values()
+        return out
+
+    def orders(self, layout, total_lines: int, seed: int) -> list[list[tuple]]:
+        import re
+        with open(self.sizes) as f:
+            known = [l for o in json.load(f) for l in o if l["location"] != "BULK"
+                     and not re.fullmatch(r"\d+(B[DEF]|RR)\d+", l["location"])]
+        same = {l["location"]: l for l in known}
+        shelf, by = {}, {}
+        for i, l in enumerate(layout.locations):
+            n, aisle = re.fullmatch(r"(\d+)([A-Z]+)", l["id"]).groups()
+            shelf[aisle, int(n)] = i
+            by.setdefault(aisle, []).append(int(n))
+        pick = random.Random(self.size_seed)                   # a product keeps its size
+        size, spot = {}, {}
+        rng, groups, out, n = random.Random(seed * 7919 + 13), self.groups(), [], 0
+        for g in groups:
+            for loc, _ in g:
+                if loc not in size:
+                    size[loc] = same.get(loc) or pick.choice(known)
+                    m = re.match(r"(\d+)([A-Z]+)", loc)
+                    k = int(m[1])
+                    spot[loc] = shelf[m[2], min(by[m[2]], key=lambda j: abs(j - k))]
+        if self.reslot:
+            hits = {}
+            for g in groups:
+                for loc, _ in g:
+                    hits[loc] = hits.get(loc, 0) + 1
+            stops = [layout.slot_pt[i] for i, s in enumerate(layout.slots) if s.kind == "pick"]
+            close = sorted(range(len(layout.locations)), key=lambda i: (
+                min(layout.dist[layout.loc_pt[i]][p] for p in stops), i))
+            top = sorted(hits, key=lambda k: (-hits[k], k))[:int(len(hits) * self.reslot)]
+            for k, loc in enumerate(top):          # five levels to a shelf
+                spot[loc] = close[k // 5]
+        while n < total_lines:
+            batch = groups[:]
+            rng.shuffle(batch)
+            for g in batch:
+                o = []
+                for loc, q in g:
+                    z = size[loc]
+                    per = max(1, z["per_case"])
+                    o.append((loc, spot[loc], q // per + q % per, q * z["litres"] * self.size,
+                              q * z["kg"] * self.size))
+                out.append(o)
+                n += len(o)
+                if n >= total_lines:
+                    break
+        return out
+
+
+@dataclass
 class CsvDemand:
     """Real data: orders.csv (order_id,sku,qty) + products.csv (sku,location_id).
 

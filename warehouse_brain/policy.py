@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 class Policy:
     # --- building a cart -------------------------------------------------
     boxes_per_cart: int = 6      # given (owner, 25 Dec)
+    orders_per_cart: int = 99       # 1: cart loads are fixed elsewhere (the WMS)
     lines_per_box: int = 0          # >0: an order fills several boxes, all on one
                                     # cart; 0: every order is one box
     match_orders: bool = True       # put orders that share areas on one cart

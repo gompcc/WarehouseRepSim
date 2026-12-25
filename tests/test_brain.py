@@ -11,8 +11,8 @@ from warehouse_brain.demand import CsvDemand, DemandModel
 from warehouse_brain.economics import Costs
 from warehouse_brain.layout import Layout, from_legacy_map
 from warehouse_brain.policy import BASELINE, Policy
-from warehouse_brain.rcs import RcsAdapter, RecordingRcs
-from warehouse_brain.service import BadEvent, Brain, make_handler
+from warehouse_brain.rcs import AlreadySent, Refused, RcsAdapter, RecordingRcs
+from warehouse_brain.service import BadEvent, Brain, WrongJournal, make_handler
 from warehouse_brain.world import Physics, World
 
 
@@ -317,6 +317,189 @@ def test_http_round_trip(small):
             opener.open(url + "/event", b"{not json")
         assert e.value.code == 400
         assert json.loads(opener.open(url + "/state").read())["carts"][0]["cart"] == "C1"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _floor(lay, tmp_path, rcs=None, carts=1, lines=1, policy=None, t=None):
+    """A small live floor with every cart loaded and on its way to a pick slot."""
+    t = t if t is not None else [0.0]
+    b = Brain(lay, policy or Policy(), rcs or RecordingRcs(), str(tmp_path / "j.jsonl"),
+              clock=lambda: t[0])
+    n = [0]
+
+    def send(type, **kw):
+        n[0] += 1
+        return b.handle({"id": f"f{n[0]}", "type": type, **kw})
+    for i in range(1, carts + 1):
+        send("add_cart", cart=f"C{i}", slot=f"Depot-{i}")
+        send("add_agv", agv=f"A{i}", slot=f"Depot-{i}")
+    send("picker_on", picker="P1", slot="S1-1")
+    for i in range(1, carts + 1):
+        send("order", order=f"O{i}", lines=[
+            {"sku": f"S{j}", "location": "L0001", "qty": 1} for j in range(lines)])
+    for i in range(1, carts + 1):
+        send("cart_loaded", cart=f"C{i}")
+    return b, send
+
+
+def test_logging_off_mid_walk_keeps_what_was_already_dropped(lay, tmp_path):
+    b, send = _floor(lay, tmp_path, carts=3, policy=Policy(boxes_per_cart=1, wip_per_picker=3))
+    for m in list(b.missions.values()):
+        send("agv_left", agv=m["agv"])
+        send("agv_arrived", agv=m["agv"], slot=m["slot"])
+    while len(b.walks[0]["drops"]) < 2:                 # finish single-cart walks first
+        send("dropped", picker="P1", cart=b.walks[0]["drops"][0]["cart"])
+    first, second = (d["cart"] for d in b.walks[0]["drops"])
+    send("dropped", picker="P1", cart=first)
+    send("picker_off", picker="P1")
+    c = {b.names["cart"][x.id]: x for x in b.ctl.carts.values()}
+    assert (c[first].in_hand, len(c[first].open)) == (0, 0)
+    assert (c[second].in_hand, len(c[second].open)) == (0, 1)
+
+
+def test_controller_hands_back_only_undropped_lines(lay, orders):
+    w = build(lay, orders)
+    w.run(1200)
+    k = next(k for k in w.ctl.pickers.values() if k.trip and len(k.trip.drops) > 1)
+    carts = {c: w.ctl.carts[c] for c, _, _ in k.trip.drops}
+    was = {i: (c.in_hand, len(c.open)) for i, c in carts.items()}
+    done, *rest = k.trip.drops
+    w.ctl.lines_in_box(done[0], len(done[2]), w.now)
+    w.ctl.picker_left(k.id, dropped=1)
+    assert (carts[done[0]].in_hand, len(carts[done[0]].open)) == (
+        was[done[0]][0] - len(done[2]), was[done[0]][1])
+    for cid, _, ls in rest:
+        assert (carts[cid].in_hand, len(carts[cid].open)) == (
+            was[cid][0] - len(ls), was[cid][1] + len(ls))
+
+
+@pytest.mark.parametrize("line", [
+    {"sku": "S", "location": "L0001", "qty": None}, {"location": "L0001"},
+    {"sku": "S", "location": "L0001", "qty": -5}, {"sku": "S", "location": ["L0001"]},
+    {"sku": "S", "location": "L0001", "litres": "big", "kg": 1}, "nonsense",
+    {"sku": "S", "location": "L0001", "kg": float("nan")}])
+def test_a_bad_order_is_refused_and_can_be_corrected(small, tmp_path, line):
+    before = (tmp_path / "j.jsonl").read_text()
+    with pytest.raises(BadEvent):
+        small.handle({"id": "o", "type": "order", "order": "O1", "lines": [line]})
+    assert (tmp_path / "j.jsonl").read_text() == before
+    assert small.handle({"id": "o", "type": "order", "order": "O1", "lines": [
+        {"sku": "S", "location": "L0001", "qty": 1}]})[0]["do"] == "load"
+
+
+def test_an_event_that_breaks_the_engine_does_not_block_a_restart(small, lay, tmp_path):
+    real, small.ctl.decide = small.ctl.decide, lambda now: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        small.handle({"id": "x", "type": "tick"})
+    small.ctl.decide = real
+    assert small.alerts()[0]["why"] == "an event broke the engine"
+    small.journal.close()
+    assert Brain(lay, Policy(), RecordingRcs(), str(tmp_path / "j.jsonl"),
+                 clock=lambda: 0.0).state() == small.state()
+
+
+def test_a_refused_or_doubled_job_does_not_hold_up_other_robots(lay, tmp_path):
+    class Fussy(RecordingRcs):
+        have, lost = set(), True
+
+        def carry(self, mission, agv, *a):
+            if agv == "A1" and mission not in self.have:
+                self.have.add(mission)
+                raise TimeoutError("accepted, reply lost")
+            if mission in self.have:
+                raise AlreadySent(mission)
+            if agv == "A2" and self.lost:
+                raise Refused("no")
+            super().carry(mission, agv, *a)
+    rcs = Fussy()
+    b, _ = _floor(lay, tmp_path, rcs, carts=3, policy=Policy(boxes_per_cart=1, wip_per_picker=3))
+    b.flush_rcs()
+    assert [m["agv"] for m in b.unsent] == ["A2"] and [s[2] for s in rcs.sent] == ["A3"]
+    rcs.lost = False
+    assert b.flush_rcs() == 0
+
+
+def test_a_journal_from_other_rules_is_refused(lay, tmp_path):
+    b, _ = _floor(lay, tmp_path)
+    b.journal.close()
+    with pytest.raises(WrongJournal):
+        Brain(lay, Policy(wip_per_picker=1.0), RecordingRcs(), str(tmp_path / "j.jsonl"))
+
+
+def test_nothing_can_be_registered_into_a_promised_slot(lay, tmp_path):
+    b, send = _floor(lay, tmp_path)
+    slot = b.missions["A1"]["slot"]
+    for ev in ({"type": "add_cart", "cart": "C9"}, {"type": "add_agv", "agv": "A9"}):
+        with pytest.raises(BadEvent, match="promised"):
+            send(**ev, slot=slot)
+
+
+def test_arrival_covers_a_lost_left_message_but_not_a_stale_one(lay, tmp_path):
+    b, send = _floor(lay, tmp_path)
+    slot = b.missions["A1"]["slot"]
+    with pytest.raises(BadEvent):
+        send("agv_arrived", agv="A1", slot=slot, mission="M0000099")
+    send("agv_arrived", agv="A1", slot=slot, mission="M0000001")
+    assert b.state()["carts"][0]["slot"] == b.state()["agvs"][0]["slot"] == slot
+    assert b.ctl.slot_cart[b.slot_no["Depot-1"]] is None
+
+
+def test_a_dead_robot_and_a_pushed_cart_can_be_put_right(lay, tmp_path):
+    b, send = _floor(lay, tmp_path)
+    send("agv_left", agv="A1")
+    with pytest.raises(BadEvent, match="cart_slot"):
+        send("agv_removed", agv="A1")
+    a, c = [s.id for s in lay.slots if s.kind == "pick" and s.id != b.missions["A1"]["slot"]][:2]
+    promised = b.slot_no[b.missions["A1"]["slot"]]
+    send("agv_removed", agv="A1", cart_slot=a)
+    assert b.ctl.slot_res[promised] is None and not b.missions
+    send("cart_moved", cart="C1", slot=c)
+    assert b.walks[0]["drops"][0]["slot"] == c
+    pick = b.walks[0]["picks"][0]
+    send("short", picker="P1", order=pick["order"], sku=pick["sku"], picked=0)
+    send("dropped", picker="P1", cart="C1")
+    assert b.state()["short_lines"][0]["picked"] == 0
+    out = send("add_agv", agv="A1", slot="Depot-1")            # mended, back to work
+    assert out[0]["do"] == "move" and out[0]["slot"] == c
+    before = b.state()
+    b.journal.close()
+    assert Brain(lay, Policy(), RecordingRcs(), str(tmp_path / "j.jsonl"),
+                 clock=lambda: 0.0).state() == before
+
+
+def test_a_silent_picker_raises_an_alert(lay, tmp_path):
+    t = [0.0]
+    b, send = _floor(lay, tmp_path, t=t)
+    slot = b.missions["A1"]["slot"]
+    send("agv_arrived", agv="A1", slot=slot)
+    t[0] = 4 * 3600.0
+    assert "picker silent" in [a["why"] for a in b.alerts()]
+
+
+def test_tokens_limit_who_may_send_what(small):
+    from http.server import ThreadingHTTPServer
+    tok = {"a" * 20: "picker:Jo Smith", "b" * 20: "lead"}
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(small, tok))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def call(path, token=None, **ev):
+        h = {"Authorization": f"Bearer {token}"} if token else {}
+        r = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}{path}",
+                                   json.dumps(ev).encode() if ev else None, h)
+        try:
+            return opener.open(r).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    try:
+        on = dict(id="t1", type="picker_on", picker="Jo Smith", slot="S1-1")
+        assert call("/event", **on) == call("/state") == call("/event", "wrong", **on) == 401
+        assert call("/event", "a" * 20, **on) == call("/picker/Jo%20Smith", "a" * 20) == 200
+        assert call("/event", "a" * 20, id="t2", type="picker_off", picker="Al") == 403
+        assert call("/event", "a" * 20, id="t3", type="agv_left", agv="A1") == 403
+        assert call("/state", "b" * 20) == call("/health") == 200
     finally:
         srv.shutdown()
         srv.server_close()

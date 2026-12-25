@@ -67,15 +67,26 @@ robot. Events go to `POST /event`, each with a unique `id` (resending is safe):
 | `agv_left` | RCS | `agv` has physically left its slot |
 | `agv_arrived` | RCS | `agv`, `slot`; for a carry, after the cart is lowered |
 | `dropped` | ring scanner | `picker`, `cart`: all lines for that cart are in their boxes |
+| `short` | phone | `picker`, `order`, `sku`, `picked`: fewer found than ordered. The walk carries on |
+| `cart_moved` | floor lead | `cart`, `slot`: a cart no robot was working on was pushed there by hand |
+| `agv_removed` | floor lead | `agv`, and `cart_slot` if it was carrying: the robot is off the floor. `add_agv` brings it back |
 
-Each reply lists the new commands. Phones read `GET /picker/<id>`; a wallboard
-can read `GET /state`, which includes how many pickers are live, on a walk and free. `GET /alerts` lists whatever has stopped flowing: a robot
-late by its clock (the RCS shows faults on its screen and does not send them), a
-finished cart still in its bay, a cart nobody has touched, or an RCS refusing jobs.
-Impossible events are refused with 409 and change nothing.
+An `agv_arrived` also covers a lost `agv_left`. Send its `mission` too if the RCS gives it, so
+a stale message is refused. Each reply lists the new commands. Phones read `GET /picker/<id>`;
+a wallboard can read `GET /state`, with pickers live, on a walk and free, and any short lines.
+`GET /alerts` lists whatever has stopped flowing: a robot late by its clock (the RCS shows
+faults on its screen and does not send them), a silent picker, a finished cart still in its
+bay, a cart nobody has touched, or an RCS refusing jobs. Impossible or malformed events are
+refused with 409 and change nothing.
+
+**Access.** Without `--tokens` the service only opens on this computer. The file maps tokens
+to roles: `{"long-random-token": "picker:NAME"}`, or `wms`, `rcs`, `depot`, `lead`. Traffic is
+plain HTTP, so put a TLS proxy in front or keep it on a closed network.
 
 **Restart.** Events are written to disk before they are acted on. Restarting
-with the same `--journal` replays them and resumes. Start a new journal each day.
+with the same `--journal` replays them and resumes. Start a new journal each day. A journal
+written by other code, policy or layout is refused: replaying it could forget jobs robots are
+already doing. Upgrade between shifts, with the robots stopped.
 
 **Robot control system.** Commands are only ever `move` (drive empty, wait under
 a cart) and `carry` (lift, drive, lower). Neither is ever cancelled, and a cart is
@@ -87,10 +98,11 @@ so the receiver must ignore repeated ids.
 
 ## Before it runs a real floor
 
-- No authentication or TLS. Keep it on a private network behind your own gateway.
-- Not handled yet: short picks, a cart moved by hand, a robot removed from
-  service mid-mission. Today these need a stop and a clean journal.
-- `picker_off` hands unpicked work back, but assumes nothing is in the picker's hands.
+- No TLS of its own (see Access), and the real RCS interface is untested.
+- After `picker_off`, undropped lines go back to the queue. Whatever is still in that
+  person's hands must go back on the shelf.
+- A cart may be loaded with more than six boxes when one order needs it.
+- The journal is never trimmed: start a new one each day.
 
 ## Files
 

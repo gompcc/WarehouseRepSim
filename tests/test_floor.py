@@ -9,7 +9,7 @@ import random
 
 import pytest
 
-from warehouse_brain.demand import DemandModel, SampledDemand
+from warehouse_brain.demand import DemandModel, RealDays, SampledDemand
 from warehouse_brain.economics import Costs
 from warehouse_brain.flow import BAY, FlowWorld, show
 from warehouse_brain.layout import Layout, from_legacy_map
@@ -156,10 +156,10 @@ def test_no_cart_hogs_a_bay(floor):
 
 
 def test_owner_numbers():
-    """25 Dec: 1.5 x salary, 6 boxes, 4 lines a box, 130 lines an hour by hand."""
+    """25 Dec: 1.5 x salary, 6 boxes, 4 lines a box, 120 lines an hour by hand."""
     c = Costs()
     assert c.employer_cost == 40_500
-    assert c.human_pence == pytest.approx(100 * c.labour_hour / 130)
+    assert c.human_pence == pytest.approx(100 * c.labour_hour / 120)
     assert Policy().boxes_per_cart == 6
     orders = DemandModel().orders(from_legacy_map(), 40_000, 1)
     lines = [l for o in orders for l in o]
@@ -227,6 +227,36 @@ def test_sampled_orders_keep_the_shape_of_the_real_ones(sample, shelves):
     assert {l[2] for o in orders for l in o} >= {1, 3, 7, 30}  # 25 = 2 cases + 5
     small = SampledDemand(sample, only="small").orders(shelves, 4000, 1)
     assert all(l[3] <= 15 and l[4] <= 5 for o in small for l in o)
+
+
+def test_real_days_replay_cart_loads_exactly(sample, shelves, tmp_path):
+    ids = [x["id"] for x in shelves.locations]
+    f = tmp_path / "day.csv"
+    rows = [("j1", "b1", ids[0] + "1", 3), ("j1", "b2", ids[9] + "1", 2),
+            ("j1", "b2", ids[50] + "1", 1), ("j2", "b3", ids[0] + "1", 12)]
+    f.write_text("job_id,box_id,location,qty\n" + "".join("%s,%s,%s,%d\n" % r for r in rows))
+    jobs = RealDays((str(f),), sample).orders(shelves, 300, 1)
+    assert jobs == RealDays((str(f),), sample).orders(shelves, 300, 1)
+    assert {tuple((l[0], l[1]) for l in o) for o in jobs} == {
+        ((ids[0] + "1", 0), (ids[9] + "1", 9), (ids[50] + "1", 50)), ((ids[0] + "1", 0),)}
+    assert {len(o) for o in RealDays((str(f),), sample, by_box=True).orders(shelves, 300, 1)} == {1, 2}
+    half = RealDays((str(f),), sample, size=0.5).orders(shelves, 300, 1)
+    assert sum(l[3] for o in half for l in o) == pytest.approx(
+        sum(l[3] for o in jobs for l in o) / 2)
+    moved = RealDays((str(f),), sample, reslot=0.4).orders(shelves, 300, 1)
+    near = lambda i: min(shelves.dist[shelves.loc_pt[i]][shelves.slot_pt[k]]
+                         for k, s in enumerate(shelves.slots) if s.kind == "pick")
+    spot = {l[0]: l[1] for o in moved for l in o}
+    assert near(spot[ids[0] + "1"]) == min(map(near, range(len(ids))))     # the best seller
+
+
+def test_fixed_cart_loads_are_never_merged(sample, shelves):
+    jobs = SampledDemand(sample).orders(shelves, 300, 1)
+    w = World(shelves, Policy(orders_per_cart=1, lines_per_box=4), jobs, 6, 6, 20)
+    most, real = [], w.ctl._choose_orders
+    w.ctl._choose_orders = lambda *a, **k: most.append(real(*a, **k)) or most[-1]
+    w.run(2400)
+    assert most and max(len(m) for m in most if m is not None) == 1
 
 
 def test_audit_passes_a_sound_floor_and_catches_a_picker_who_teleports(shelves, sample):

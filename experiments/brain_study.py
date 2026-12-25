@@ -14,12 +14,12 @@ import statistics as st
 import sys
 import time
 
-from warehouse_brain.demand import DemandModel, SampledDemand
+from warehouse_brain.demand import DemandModel, RealDays, SampledDemand
 from warehouse_brain.economics import Costs
 from warehouse_brain.manual import manual
 from warehouse_brain.policy import BASELINE, Policy
 from warehouse_brain.flow import FlowWorld
-from warehouse_brain.runner import (ONE_SHIFT, RECOMMENDED, TWO_SHIFTS, compare,
+from warehouse_brain.runner import (ONE_SHIFT, RECOMMENDED, TWO_SHIFTS, Scenario, compare,
                                     full_day, layout_for, paired, pmap, show,
                                     simulate)
 from warehouse_brain.world import Physics, World
@@ -269,10 +269,10 @@ def flow():
 
 def real_flow():
     """Where bay time goes, and the longest anything waits, on real-shaped orders."""
-    if not (os.path.exists(SAMPLE) and os.path.exists(FAR_FLOOR)):
-        return {"skipped": "needs the private sample orders"}
+    if not HAVE:
+        return SKIP
     r = pmap(_flow, [_real(seed=k)[0] for k in (1, 2, 3)])
-    return {"10 pickers, 10 robots": {
+    return {"10 pickers, 12 robots": {
         "share": {k: st.mean(q["share"][k] for q in r) for k in r[0]["share"]},
         **{m: {p: st.mean(q[m][p] for q in r) for p in r[0][m]} for m in
            ("visit_min", "unattended_min", "finished_but_there_min", "robot_wait_s")},
@@ -280,7 +280,7 @@ def real_flow():
 
 
 def payback():
-    """Robots against people at the owner's 130 lines an hour."""
+    """Robots against people at the owner's 120 lines an hour (130 before 25 Dec, late)."""
     c, out = Costs(), {}
     for n, s in (("recommended", RECOMMENDED), ("one shift", ONE_SHIFT)):
         r = json.load(open(os.path.join(OUT, "day.json")))[n]
@@ -301,7 +301,7 @@ def _gap(job):
 
 
 def gap():
-    """130 by hand includes box work (owner, 25 Dec): what gets robots under it?"""
+    """120 by hand includes box work (owner, 25 Dec): what gets robots under it?"""
     arms = {}
     for lines in (6, 10):
         for on, off in ((20, 7), (15, 6), (10, 5)):
@@ -320,7 +320,7 @@ def gap():
     pair = [[manual(R.but(seed=k), batching=h, boxes=6, tours=60)["per_picker_hour"]
              for h in ("fifo", "matched")] for k in range(1, 7)]
     gain = [b / a for a, b in pair]
-    rate = 130 * st.mean(gain)
+    rate = 120 * st.mean(gain)
     out["trolleys with orders grouped by route"] = {
         "gain": st.mean(gain), "gain_low": min(gain), "gain_high": max(gain), "lines_per_hour": rate,
         "all_in_pence": 100 * Costs().labour_hour / rate}
@@ -406,79 +406,116 @@ def real_levers():
     return out
 
 
-def _day(job):
-    """One full day. People paid to the minute, so that rounding up to whole
-    shifts does not drown the effect of the input being tested."""
-    s, box_s, costs, hand_kw = job
-    c = Costs(station_s_per_box=box_s, **costs)
-    r = full_day(s, c)
-    smooth = 100 * s.pickers * r["clock_h"] * c.labour_hour / r["lines"]
-    hand = manual(s, c, boxes=6, tours=120, handover_s=13.0 * box_s / 27.0, **hand_kw)
-    return {"robots": smooth + r["station_labour"] + r["equipment"], "hand_model": hand["pence"],
-            "quoted": r["all_in_pence"], "lines_per_hour": r["lines"] / r["clock_h"],
-            "clock_h": r["clock_h"], "metres_per_line": r["metres_per_line"],
-            "pick": smooth, "boxes": r["station_labour"], "kit": r["equipment"]}
+DAYS = [os.path.join("data", "private", "days", n + ".csv")
+        for n in ("2026-12-17", "2026-12-22", "boxes")]
+HAVE = all(map(os.path.exists, DAYS + [SAMPLE]))
+SKIP = {"skipped": "needs the private picking days"}
+# Seconds a line are fitted, not measured: with them, and the same 27 s a box that the
+# robots' boxes cost, the trolley model gives the owner's 120 lines an hour.
+FLOOR = Physics(handle_pick=7.6, handle_drop=5.0)
+QUICK = FLOOR.but(load_box_s=10, pack_box_s=5)
 
 
 def _real(**kw):
-    push = P.but(lines_per_box=4, carry_litres=120.0, carry_kg=50.0, units_per_trip=40,
-                 lines_per_trip=10)
-    b = RECOMMENDED.but(layout=FAR_FLOOR, demand=SampledDemand(SAMPLE), policy=push,
-                        pickers=10, agvs=10, carts=34)
-    return b.but(**kw), push
+    """The plan on the two real mornings: carts as the WMS loaded them, walks that
+    serve several carts and carry what a small push trolley holds."""
+    pol = P.but(boxes_per_cart=6, orders_per_cart=1, lines_per_box=5, lines_per_trip=10,
+                units_per_trip=40, carry_litres=120.0, carry_kg=50.0)
+    b = Scenario(layout=RECOMMENDED.layout, demand=RealDays(tuple(DAYS[:2]), SAMPLE),
+                 policy=pol, physics=FLOOR, pickers=10, agvs=12, carts=36)
+    return b.but(**kw), pol
+
+
+def _today(**kw):
+    """How the exports suggest it runs: about 3 lines confirmed together, one cart."""
+    b, pol = _real()
+    return b.but(policy=pol.but(lines_per_trip=4, multi_cart=False)).but(**kw)
+
+
+def _boxes(**kw):
+    """The 16 December file (marked simulated): the dispatcher fills carts itself."""
+    b, pol = _real()
+    return b.but(demand=RealDays((DAYS[2],), SAMPLE, by_box=True),
+                 policy=pol.but(orders_per_cart=99, lines_per_box=0)).but(**kw)
+
+
+def _day(job):
+    """One full day, robots and by hand on the same orders and the same terms: pence
+    per hour worked, no paid breaks or shift rounding on either side, and the same
+    seconds a box. "quoted" adds breaks and whole half-shifts, for robots only."""
+    s, box_s, costs = job
+    c = Costs(station_s_per_box=box_s, **costs)
+    r = full_day(s, c)
+    gross = c.shift_h / (c.shift_h - c.paid_break_min / 60.0)
+    pick = 100 * s.pickers * r["clock_h"] / gross * c.labour_hour / r["lines"]
+    boxes = r["station_labour"] / gross
+    hand = manual(s, c, boxes=6, tours=120,
+                  handover_s=box_s)
+    return {"robots": pick + boxes + r["equipment"], "hand_model": hand["pence"],
+            "quoted": r["all_in_pence"], "lines_per_hour": r["lines"] / r["clock_h"] * gross,
+            "clock_h": r["clock_h"], "metres_per_line": r["metres_per_line"],
+            "pick": pick, "boxes": boxes, "kit": r["equipment"]}
 
 
 def _real_days(arms, seeds=(11, 12, 13)):
     """arms: name -> (scenario, seconds a box, cost changes). Hand picking is
-    scaled so that today's inputs give the owner's 130 lines an hour."""
-    r = pmap(_day, [(s.but(seed=k), b, c, {}) for s, b, c in arms.values() for k in seeds])
+    scaled so that today's inputs give the owner's 120 lines an hour."""
+    r = pmap(_day, [(s.but(seed=k), b, c) for s, b, c in arms.values() for k in seeds])
     n, bar, out = len(seeds), Costs().human_pence, {}
     base = r[:n]
-    for i, name in enumerate(arms):
+    for i, (name, (sc, _, _)) in enumerate(arms.items()):
         x = r[i * n:i * n + n]
         out[name] = {k: st.mean(q[k] for q in x) for k in x[0]}
         d = [q["robots"] - z["robots"] for q, z in zip(x, base)]
         out[name].update(change=st.mean(d), se=st.stdev(d) / n ** 0.5,
+                         per_picker_hour=out[name]["lines_per_hour"] / sc.pickers,
                          by_hand=bar * st.mean(q["hand_model"] / z["hand_model"]
                                                for q, z in zip(x, base)))
     return out
 
 
-def drivers():
-    """Every input swung from a good to a bad but believable value."""
-    if not (os.path.exists(SAMPLE) and os.path.exists(FAR_FLOOR)):
-        return {"skipped": "needs the private sample orders"}
-    b, push = _real()
+def _run(arms):
+    return _real_days(arms) if HAVE else SKIP
+
+
+def _pairs():
+    b, pol_ = _real()
     d, ph = b.demand, b.physics
     arm = lambda box=27.0, costs=None, **kw: (b.but(**kw), box, costs or {})
-    pol = lambda **kw: arm(policy=push.but(**kw))
+    pol = lambda **kw: arm(policy=pol_.but(**kw))
     phy = lambda **kw: arm(physics=ph.but(**kw))
-    pairs = {
-        "Seconds to load and unload a box": ("15", "40",
-            arm(15.0, physics=ph.but(load_box_s=10, pack_box_s=5)),
-            arm(40.0, physics=ph.but(load_box_s=30, pack_box_s=10))),
-        "Lines in a box": ("6", "3", pol(lines_per_box=6), pol(lines_per_box=3)),
+    return {
+        "How pickers walk": ("several carts a walk", "one cart, 3 lines, as today", arm(),
+                             (_today(), 27.0, {})),
         "What a picker can bring back in one walk": ("200 litres", "40 litres",
             pol(carry_litres=200.0, carry_kg=80.0), pol(carry_litres=40.0, carry_kg=15.0)),
-        "Seconds to pick and drop a line": ("7", "13",
-            phy(handle_pick=4.2, handle_drop=2.8), phy(handle_pick=7.8, handle_drop=5.2)),
-        "Where fast sellers are shelved": ("half the lines by the cart stops", "as today",
-            arm(demand=replace(d, near=0.5)), arm()),
+        "Seconds to load and unload a box": ("15", "40", arm(15.0, physics=QUICK),
+            arm(40.0, physics=ph.but(load_box_s=30, pack_box_s=10))),
+        "Seconds to pick and drop a line": ("10", "16",
+            phy(handle_pick=6.0, handle_drop=4.0), phy(handle_pick=9.6, handle_drop=6.4)),
+        "Fast sellers beside the cart stops": ("busiest fifth moved", "as today",
+            arm(demand=replace(d, reslot=0.2)), arm()),
         "Size of what customers order": ("half the volume", "1.5 times",
             arm(demand=replace(d, size=0.5)), arm(demand=replace(d, size=1.5))),
         "Walking speed": ("1.45 m/s", "1.15 m/s", phy(walk_speed=1.45), phy(walk_speed=1.15)),
-        "Robots running for 10 pickers": ("13", "7", arm(agvs=13, carts=40),
-                                          arm(agvs=7, carts=28)),
+        "Robots running for 10 pickers": ("12", "7", arm(), arm(agvs=7)),
         "Robot speed": ("1.3 m/s", "0.7 m/s", phy(agv_tile_s=1 / 1.3), phy(agv_tile_s=1 / 0.7)),
         "Chats and stoppages": ("half", "double", phy(pause_mean=75.0), phy(pause_mean=300.0)),
-        "Lines a day": ("30,000", "10,000", arm(daily_lines=30_000), arm(daily_lines=10_000)),
+        "Lines a day": ("30,000", "7,000", arm(daily_lines=30_000), arm(daily_lines=7_000)),
         "Price of a robot": ("£7,000", "£13,000", arm(costs={"agv_price": 7000.0}),
                              arm(costs={"agv_price": 13000.0})),
         "Crossing the track": ("allowed", "never", arm(),
-                               arm(layout=FAR_FLOOR + ":no_crossing")),
+                               arm(layout=b.layout + ":no_crossing")),
         "Full cost of a person": ("£36,450", "£44,550", arm(costs={"employer_multiple": 1.35}),
                                   arm(costs={"employer_multiple": 1.65}))}
-    arms = {"base": arm()}
+
+
+def drivers():
+    """Every input swung from a good to a bad but believable value."""
+    if not HAVE:
+        return SKIP
+    pairs = _pairs()
+    arms = {"base": (_real()[0], 27.0, {})}
     for k, (_, _, good, bad) in pairs.items():
         arms[k + "|good"], arms[k + "|bad"] = good, bad
     r = _real_days(arms)
@@ -486,59 +523,89 @@ def drivers():
     for k, (g, h, *_) in pairs.items():
         x, y = r[k + "|good"], r[k + "|bad"]
         rows.append({"input": k, "good": g, "bad": h, "good_run": x, "bad_run": y,
-                     "swing": abs(y["robots"] - x["robots"]),
-                     "hand_swing": abs(y["by_hand"] - x["by_hand"])})
+                     "swing": y["robots"] - x["robots"],
+                     "hand_swing": y["by_hand"] - x["by_hand"]})
     rows.sort(key=lambda q: -q["swing"])
     return {"base": r["base"], "rows": rows}
 
 
 def path():
-    """Levers added one after another, robots and people alike; and crews."""
-    if not (os.path.exists(SAMPLE) and os.path.exists(FAR_FLOOR)):
-        return {"skipped": "needs the private sample orders"}
-    b, push = _real()
-    quick = b.physics.but(load_box_s=10, pack_box_s=5)
-    fast = quick.but(handle_pick=4.2, handle_drop=2.8)
-    big = push.but(carry_litres=200.0, carry_kg=80.0, lines_per_trip=15)
-    near = replace(b.demand, near=0.5)
-    arms = {
-        "today": (b, 27.0, {}),
-        "+ 15 s a box": (b.but(physics=quick), 15.0, {}),
-        "+ fast sellers by the stops": (b.but(physics=quick, demand=near), 15.0, {}),
-        "+ 7 s a line": (b.but(physics=fast, demand=near), 15.0, {}),
-        "+ 200 litres a walk": (b.but(physics=fast, demand=near, policy=big), 15.0, {}),
-        "+ 6 lines a box": (b.but(physics=fast, demand=near,
-                                  policy=big.but(lines_per_box=6)), 15.0, {})}
-    for k, a, c in ((7, 7, 26), (8, 8, 28), (13, 13, 40), (16, 16, 46), (20, 18, 52)):
+    """From how the floor seems to run today to the best plan, one change at a time,
+    all on the same real orders."""
+    b = _real()[0]
+    near = replace(b.demand, reslot=0.2)
+    fast = QUICK.but(handle_pick=6.0, handle_drop=4.0)
+    return _run({
+        "plan": (b, 27.0, {}),                     # first: by hand is scaled to this one
+        "as today: 3 lines a walk": (_today(), 27.0, {}),
+        "+ 15 s a box": (b.but(physics=QUICK), 15.0, {}),
+        "+ fast sellers by the stops": (b.but(physics=QUICK, demand=near), 15.0, {}),
+        "+ 10 s a line": (b.but(physics=fast, demand=near), 15.0, {})})
+
+
+def crews():
+    b = _real()[0]
+    arms = {"crew 10": (b, 27.0, {})}
+    for k, a, c in ((6, 7, 24), (7, 8, 27), (8, 10, 30), (12, 14, 42), (16, 18, 48),
+                    (20, 22, 54), (24, 26, 58)):
         arms[f"crew {k}"] = (b.but(pickers=k, agvs=a, carts=c), 27.0, {})
-    return _real_days(arms)
+    for a in (6, 8, 10, 14):
+        arms[f"crew 10, {a} robots"] = (b.but(agvs=a), 27.0, {})
+    arms["crew 6 at 7,000 lines"] = (b.but(daily_lines=7000, pickers=6, agvs=7, carts=24),
+                                     27.0, {})
+    return _run(arms)
 
 
-def live_cart():
-    """What if a day looked like the one live cart: 66 light lines, 11 a box?"""
-    if not (os.path.exists(SAMPLE) and os.path.exists(FAR_FLOOR)):
-        return {"skipped": "needs the private floor"}
-    b, _ = _real()
-    like = lambda p, a, c: RECOMMENDED.but(layout=FAR_FLOOR, demand=BIG_ORDERS, pickers=p,
-                                           agvs=a, carts=c)
-    return _real_days({"seven orders": (b, 27.0, {}),
-                       "live cart, 7 pickers, 5 robots": (like(7, 5, 22), 27.0, {}),
-                       "live cart, 10 pickers, 6 robots": (like(10, 6, 24), 27.0, {}),
-                       "live cart, 10 pickers, 8 robots": (like(10, 8, 28), 27.0, {})})
+def one_shift():
+    """What it takes to finish 20,000 lines inside one shift."""
+    b, pol = _real(pickers=20, agvs=22, carts=54)
+    top = pol.but(orders_per_cart=99)
+    return _run({
+        "20 pickers, 22 robots": (b, 27.0, {}),
+        "15 s a box": (b.but(physics=QUICK), 15.0, {}),
+        "carts topped up to 6 boxes": (b.but(policy=top), 27.0, {}),
+        "15 s a box, topped up": (b.but(policy=top, physics=QUICK), 15.0, {}),
+        "15 s a box, 24 pickers, 26 robots": (
+            b.but(physics=QUICK, pickers=24, agvs=26, carts=58), 15.0, {})})
 
 
-def ceiling():
-    """What stops the building going faster, with people to spare."""
-    if not (os.path.exists(SAMPLE) and os.path.exists(FAR_FLOOR)):
-        return {"skipped": "needs the private sample orders"}
-    b, push = _real(pickers=20, agvs=18, carts=50)
-    q = b.physics.but(load_box_s=10, pack_box_s=5)
-    return _real_days({
-        "20 pickers, 18 robots": (b, 27.0, {}),
-        "24 robots": (b.but(agvs=24), 27.0, {}),
-        "15 s a box": (b.but(physics=q), 15.0, {}),
-        "15 s a box, 24 robots": (b.but(physics=q, agvs=24), 15.0, {}),
-        "15 s a box, 16 pickers": (b.but(physics=q, pickers=16), 15.0, {})})
+def doubts():
+    """The guesses that could move the answer most, robots and by hand alike."""
+    b, pol = _real()
+    d = b.demand
+    arms = {"plan": (b, 27.0, {}),
+            "carts topped up to 6 boxes": (b.but(policy=pol.but(orders_per_cart=99)), 27.0, {}),
+            "16 December file": (_boxes(), 27.0, {})}
+    # The owner's 120 an hour implies different seconds a line for different trolley loads
+    for name, h in (("trolley of one job", 10.1), ("trolley of 12 boxes", 15.2)):
+        ph = FLOOR.but(handle_pick=0.6 * h, handle_drop=0.4 * h)
+        arms[name] = (b.but(physics=ph), 27.0, {})
+        arms[name + ", as today"] = (_today(physics=ph), 27.0, {})
+    for k in range(1, 7):
+        arms[f"other sizes {k}"] = (b.but(demand=replace(d, size_seed=k)), 27.0, {})
+    for k in (0, 1):
+        arms[f"only {DAYS[k][-14:-4]}"] = (b.but(demand=replace(d, files=(DAYS[k],))), 27.0, {})
+    return _run(arms)
+
+
+def _rate(s):
+    return simulate(s)
+
+
+def check_today():
+    """The floor as it seems to run today: lines an hour for each crew size, to set
+    against what the two real mornings recorded."""
+    if not HAVE:
+        return SKIP
+    out = {}
+    arms = {f"{k} pickers": _today(pickers=k, agvs=max(6, k + 2), carts=30)
+            for k in (4, 5, 6, 7, 8, 10)}
+    arms["the plan, 10 pickers"] = _real()[0]
+    for name, s in arms.items():
+        r = pmap(_rate, [s.but(seed=x, warmup_h=0.75, hours=2.0) for x in (1, 2, 3)])
+        out[name] = {q: st.mean(z[q] for z in r) for q in (
+            "lines_per_hour", "per_picker_hour", "lines_per_trip", "metres_per_line")}
+    return out
 
 
 def _shock(job):
