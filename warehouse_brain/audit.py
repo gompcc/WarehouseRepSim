@@ -28,7 +28,8 @@ class _Floor:
         self.track = {tuple(c) for c in d["track"]}
         self.look = float(d.get("crossing_penalty_m", 0.0))
         self.trees, self.routes = {}, {}
-        # An aisle bank: neighbouring shelves of one aisle. Its mouth: lowest number
+        # An aisle bank: neighbouring shelves of one aisle. Its way in: the lowest
+        # number, and the highest too where aisles are open at both ends
         by = defaultdict(list)
         for l in d["locations"]:
             m = re.fullmatch(r"(\d+)([A-Z]+)", l["id"])
@@ -42,7 +43,9 @@ class _Floor:
                 if last and abs(c[0] - last[0]) + abs(c[1] - last[1]) > 1:
                     k += 1
                 self.bank[c] = (aisle, k)
-                self.mouth.setdefault((aisle, k), c)
+                ends = self.mouth.setdefault((aisle, k), [c, c])
+                if d.get("open_ends"):
+                    ends[1] = c
                 last = c
 
     def route(self, a, b):
@@ -118,9 +121,9 @@ class AuditWorld(World):
         self.check(not any(c in f.solid for c in path[1:-1]),
                    "nobody walks through shelving or the robot-only area")
         ok = all(f.bank.get(c) == f.bank.get(p) or
-                 all(f.bank.get(q) is None or f.mouth[f.bank[q]] == q for q in (c, p))
+                 all(f.bank.get(q) is None or q in f.mouth[f.bank[q]] for q in (c, p))
                  for p, c in zip(path, path[1:]))
-        self.check(ok, "aisles are entered and left at the mouth only")
+        self.check(ok, "aisles are entered and left at their ends only")
         self.floor_m += (len(path) - 1) * f.tile
         if w.speed * t > 0:
             self.n["walk seconds"] += t

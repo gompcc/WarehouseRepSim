@@ -514,6 +514,19 @@ def path():
     return _real_days(arms)
 
 
+def live_cart():
+    """What if a day looked like the one live cart: 66 light lines, 11 a box?"""
+    if not (os.path.exists(SAMPLE) and os.path.exists(FAR_FLOOR)):
+        return {"skipped": "needs the private floor"}
+    b, _ = _real()
+    like = lambda p, a, c: RECOMMENDED.but(layout=FAR_FLOOR, demand=BIG_ORDERS, pickers=p,
+                                           agvs=a, carts=c)
+    return _real_days({"seven orders": (b, 27.0, {}),
+                       "live cart, 7 pickers, 5 robots": (like(7, 5, 22), 27.0, {}),
+                       "live cart, 10 pickers, 6 robots": (like(10, 6, 24), 27.0, {}),
+                       "live cart, 10 pickers, 8 robots": (like(10, 8, 28), 27.0, {})})
+
+
 def ceiling():
     """What stops the building going faster, with people to spare."""
     if not (os.path.exists(SAMPLE) and os.path.exists(FAR_FLOOR)):

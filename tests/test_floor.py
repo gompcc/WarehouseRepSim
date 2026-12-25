@@ -236,7 +236,7 @@ def test_audit_passes_a_sound_floor_and_catches_a_picker_who_teleports(shelves, 
                                layout="audit-test", pickers=8, agvs=8, carts=26)
     runner._LAYOUTS["audit-test"] = shelves
     r = A.audit(s, lines=600)
-    r["problems"].pop("aisles are entered and left at the mouth only", None)  # made-up names
+    r["problems"].pop("aisles are entered and left at their ends only", None)  # made-up names
     assert not r["problems"], r["problems"]
     assert min(r["checked"].values()) > 0 and len(r["checked"]) >= 24
 
@@ -265,7 +265,7 @@ def test_the_real_floor_has_no_short_cuts_through_aisles():
            if l["stand"][1] % 2}
     d["racks"] = [c for c in d["racks"] if tuple(c) not in gap]      # the fault we once had
     runner._LAYOUTS["holed"] = Layout(d)
-    assert "aisles are entered and left at the mouth only" in A.audit(
+    assert "aisles are entered and left at their ends only" in A.audit(
         s.but(layout="holed"), lines=1500)["problems"]
 
 

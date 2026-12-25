@@ -33,6 +33,14 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 - Real floor lives in `data/private/floor.json`, rebuilt by `warehouse_brain.floor_export`.
 - Policy re-checked 25 Dec with crossing: `far_value` 1.0, the rest unchanged. Do not re-tune on fewer than 4 paired days.
 
+## NOW (25 Dec, evening): aisles are open at both ends (owner)
+Floors rebuilt with `open_ends=True`; result files re-run; the report page and REPORT.md still
+show the closed-aisle figures. Open: robots 21.7p (7 pickers), 23.1p (10), 26.8p (16); hand 18.3p.
+Eight robots no longer keep up with 10 pickers, so RECOMMENDED is now 10 robots, 34 carts.
+If days look like the live cart (66 light lines): robots 15.3p, hand 12.0p.
+- [ ] Owner has three CSVs (two real days of picking by cart, one simulated by box) that have
+      not reached the session. Once here: replace generated days, re-run, update the report.
+
 ## LATEST (25 Dec, later): audit and focus list
 Owner confirmed the orders are typical. Shelving gaps and a stranded last cart fixed;
 `audit.py` checks every movement. `floor.json` and `floor_far.json` (private) were rebuilt.

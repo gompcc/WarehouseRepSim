@@ -183,7 +183,7 @@ ON_SITE = os.path.exists(SITE)
 # Recommended set-ups: see results/brain/REPORT.md. On the real floor pickers may
 # cross the track, so the whole floor is one zone and needs no fixed crew split.
 if ON_SITE:
-    RECOMMENDED = Scenario(layout=SITE, pickers=10, agvs=8, carts=30)
+    RECOMMENDED = Scenario(layout=SITE, pickers=10, agvs=10, carts=34)
     ONE_SHIFT = RECOMMENDED.but(pickers=16, agvs=20, carts=48)
     TWO_SHIFTS = RECOMMENDED.but(pickers=7, agvs=7, carts=26)
 else:

@@ -10,7 +10,7 @@ empty robots may use. When ``map_edges`` can be exported, use that instead.
 What the export does NOT say, and is assumed here:
   * the true length of an aisle (all are drawn 6 m): 0.4 m per shelf column
   * low shelf numbers at the track end, two shelf numbers per column
-  * aisles are dead ends; people may step over the picking loop anywhere
+  * aisles are open at both ends (owner, 25 Dec); people may step over the picking loop anywhere
     (owner, 25 Dec), pausing about 2 s to look each time. ``crossing=False``
     gives the earlier rule: round the south end only
 """
@@ -35,7 +35,7 @@ FAR = ("RR", "BD", "BE", "BF")
 
 def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
           pitch: float = SHELF_PITCH, far_aisles: bool = False,
-          open_ends: bool = False, extra_pack: bool = False,
+          open_ends: bool = True, extra_pack: bool = False,
           crossing: bool = True) -> Layout:
     """*group*: slots per planning station (a real station is 18 m long, so
     where a cart stands inside it matters as much as which station it is)."""
@@ -206,7 +206,7 @@ def build(export: dict, graph: dict, group: int = 5, top_shelf: int = 80,
         "track": [list(at(c)) for c in track], "edges": edges, "slots": slots,
         "under": under, "cross": cross, "blocks": blocks, "racks": sorted(map(list, racks)),
         "barriers": sorted(map(list, barriers)), "crossings": sorted(map(list, over)),
-        "crossing_penalty_m": LOOK_M, "locations": locations})
+        "crossing_penalty_m": LOOK_M, "open_ends": open_ends, "locations": locations})
 
 
 def _rings(n, edges, longest=8):
