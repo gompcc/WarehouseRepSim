@@ -282,6 +282,37 @@ def payback():
     return out
 
 
+def _gap(job):
+    s, box_s = job
+    return full_day(s, Costs(station_s_per_box=box_s))
+
+
+def gap():
+    """130 by hand includes box work (owner, 25 Dec): what gets robots under it?"""
+    arms = {}
+    for lines in (6, 10):
+        for on, off in ((20, 7), (15, 6), (10, 5)):
+            arms[f"{lines} lines a walk, {on + off} s a box"] = (RECOMMENDED.but(
+                layout=R.layout + ":gates8", policy=P.but(lines_per_trip=lines),
+                physics=Physics(load_box_s=on, pack_box_s=off)), on + off)
+    seeds = (11, 12, 13, 14)
+    r = pmap(_gap, [(s.but(seed=k), b) for s, b in arms.values() for k in seeds])
+    out = {}
+    for i, name in enumerate(arms):
+        x = [q["all_in_pence"] for q in r[i * 4:i * 4 + 4]]
+        out[name] = {"all_in_pence": st.mean(x), "low": min(x), "high": max(x),
+                     "against_hand": st.mean(x) - Costs().human_pence}
+    # No robots: the same people, but orders grouped by route instead of by age
+    pair = [[manual(R.but(seed=k), batching=h, boxes=6, tours=60)["per_picker_hour"]
+             for h in ("fifo", "matched")] for k in range(1, 7)]
+    gain = [b / a for a, b in pair]
+    rate = 130 * st.mean(gain)
+    out["trolleys with orders grouped by route"] = {
+        "gain": st.mean(gain), "gain_low": min(gain), "gain_high": max(gain), "lines_per_hour": rate,
+        "all_in_pence": 100 * Costs().labour_hour / rate}
+    return out
+
+
 def _shock(job):
     kind, seed = job
     s = RECOMMENDED.but(seed=seed)
