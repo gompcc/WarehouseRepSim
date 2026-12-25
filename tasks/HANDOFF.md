@@ -38,7 +38,7 @@ Owner: robots are decided; optimise throughput per pound, SME cost-conscious. **
 10:00 until every order is picked** (next-day delivery). Every line is handled twice with a
 trolley or basket (`TWICE`). Box sizes vary (`RealDays.box_file`). Top of `results/brain/REPORT.md`
 and the report page are current. Code: `runner.reward`, `experiments/growth_study.py`.
-A 3D aisle with a stopwatch is being built by a background team in the scratchpad (`aisle3d`).
+The 3D aisle with a stopwatch is done: `aisle.html` in the report artifact (one walk, 73.2 s, three lines).
 - [ ] Owner: people picking on 17 and 22 Dec; order cut-off and carrier collection times; which
   boxes belong to one customer; time 100 picks and 30 boxes; do carts roll freely by hand?
 
