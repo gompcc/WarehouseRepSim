@@ -142,7 +142,7 @@ class RealDays:
     is one box instead, so the dispatcher may fill carts itself. Jobs are drawn
     at random, with repeats, until there are enough lines. The exports hold no
     sizes, so litres and kilograms come from *sizes* (see ``SampledDemand``):
-    the same shelf if it is there, else a random cart-sized product.
+    the same shelf if it is there, else a product ordered in similar numbers.
     """
     files: tuple
     sizes: str
@@ -178,10 +178,21 @@ class RealDays:
         pick = random.Random(self.size_seed)                   # a product keeps its size
         size, spot = {}, {}
         rng, groups, out, n = random.Random(seed * 7919 + 13), self.groups(), [], 0
+        usual = {}
+        for g in groups:
+            for loc, q in g:
+                usual.setdefault(loc, []).append(q)
+
+        def guess(loc):
+            """An unknown product looks like one ordered in similar numbers: nobody
+            orders 60 of something bulky, so size and quantity must not be mixed."""
+            m = math.log(sorted(usual[loc])[len(usual[loc]) // 2])
+            return pick.choice(sorted(known, key=lambda l: abs(math.log(l["qty"]) - m))[:10]
+                               if m else [l for l in known if l["qty"] == 1] or known)
         for g in groups:
             for loc, _ in g:
                 if loc not in size:
-                    size[loc] = same.get(loc) or pick.choice(known)
+                    size[loc] = same.get(loc) or guess(loc)
                     m = re.match(r"(\d+)([A-Z]+)", loc)
                     k = int(m[1])
                     spot[loc] = shelf[m[2], min(by[m[2]], key=lambda j: abs(j - k))]

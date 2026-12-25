@@ -412,7 +412,7 @@ HAVE = all(map(os.path.exists, DAYS + [SAMPLE]))
 SKIP = {"skipped": "needs the private picking days"}
 # Seconds a line are fitted, not measured: with them, and the same 27 s a box that the
 # robots' boxes cost, the trolley model gives the owner's 120 lines an hour.
-FLOOR = Physics(handle_pick=7.6, handle_drop=5.0)
+FLOOR = Physics(handle_pick=7.8, handle_drop=5.2)
 QUICK = FLOOR.but(load_box_s=10, pack_box_s=5)
 
 
@@ -420,7 +420,7 @@ def _real(**kw):
     """The plan on the two real mornings: carts as the WMS loaded them, walks that
     serve several carts and carry what a small push trolley holds."""
     pol = P.but(boxes_per_cart=6, orders_per_cart=1, lines_per_box=5, lines_per_trip=10,
-                units_per_trip=40, carry_litres=120.0, carry_kg=50.0)
+                units_per_trip=30, carry_litres=120.0, carry_kg=50.0)
     b = Scenario(layout=RECOMMENDED.layout, demand=RealDays(tuple(DAYS[:2]), SAMPLE),
                  policy=pol, physics=FLOOR, pickers=10, agvs=12, carts=36)
     return b.but(**kw), pol

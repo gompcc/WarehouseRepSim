@@ -1,0 +1,14 @@
+{
+ "today, 10 pickers": {
+  "finish_h": 16.11910499111276,
+  "lines_per_hour": 1240.763678320041
+ },
+ "10 pickers": {
+  "finish_h": 12.959989561482777,
+  "lines_per_hour": 1543.211119508939
+ },
+ "18 pickers": {
+  "finish_h": 7.435279119933109,
+  "lines_per_hour": 2689.878843469689
+ }
+}

@@ -25,7 +25,7 @@ dt{color:var(--mute);font-size:14px}dd{margin:0;font-weight:800;font-size:26px;f
 <div class="bar"><button id="play">Pause</button><span id="speeds"></span><button id="view" aria-pressed="true">3D</button><input id="seek" type="range" min="0" step="1" value="0" aria-label="Time in the replay"><b id="clock"></b></div>
 <div class="key"><span><i style="background:var(--busy)"></i>Cart being picked or on its way</span><span><i style="background:var(--wait)"></i>Cart waiting to move on</span><span><i style="background:var(--done)"></i>Cart at depot or pack-off</span><span><i style="background:var(--robot)"></i>Robot</span><span><i style="background:var(--person);border-radius:9px"></i>Picker</span></div>
 <p id="tip">Tap a cart, robot or picker to follow it.</p>
-<dl><div><dt>Pickers live</dt><dd id="k0"></dd></div><div><dt>Lines per hour, last 10 min</dt><dd id="k1"></dd></div><div><dt>Pence per pick, pickers and robots only</dt><dd id="k2"></dd></div><div><dt>Carts being picked</dt><dd id="k3"></dd></div><div><dt>Carts holding a bay, waiting</dt><dd id="k4"></dd></div><div><dt>Robots carrying</dt><dd id="k5"></dd></div></dl>
+<dl><div><dt>Pickers live</dt><dd id="k0"></dd></div><div><dt>Lines per hour, last 10 min</dt><dd id="k1"></dd></div><div><dt>Lines per pound, all costs</dt><dd id="k2"></dd></div><div><dt>Carts being picked</dt><dd id="k3"></dd></div><div><dt>Carts holding a bay, waiting</dt><dd id="k4"></dd></div><div><dt>Robots carrying</dt><dd id="k5"></dd></div></dl>
 </main>
 <script>
 {
@@ -76,7 +76,7 @@ const draw=()=>{
   let live=0,walking=0;D.people.forEach((a,i)=>{const p=pos(a,t);if(!p)return;queue.push([p[1]+.02,()=>person(p,i,a)]);hits.push(['picker',i,p[0],p[1]]);const n=pos(a,t+1);live++;if(Math.hypot(n[0]-p[0],n[1]-p[1])>.2)walking++});
   queue.sort((a,b)=>a[0]-b[0]);for(const q of queue)q[1]();labels();
   const w=Math.min(600,Math.max(t,60)),n=D.drops.reduce((p,d)=>p+(d[0]<=t&&d[0]>t-w?d[2]:0),0),r=n/w*3600;
-  $('k1').textContent=Math.round(r).toLocaleString();$('k2').textContent=n?(100*D.cost.labour_s*w/n+D.cost.kit_per_line).toFixed(1)+'p':'–';
+  $('k1').textContent=Math.round(r).toLocaleString();$('k2').textContent=n?(100/(100*D.cost.labour_s*w/n+D.cost.kit_per_line)).toFixed(1):'–';
   $('k0').textContent=live;$('k0').previousElementSibling.textContent=`Pickers live, ${walking} walking now`;$('k3').textContent=busy;$('k4').textContent=wait;$('k5').textContent=carry+' of '+D.agvs.length;
   $('clock').textContent=`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;$('seek').value=t;
   if(pick){const[k,i]=pick;let m;if(k=='cart'){const c=carts[i],s=D.slots[c[1]];m=`Cart ${i+1}: ${s?'at '+s[0]:'on a robot'}, ${c[3]} lines to pick at this stop, ${c[4]} for later stops.`}

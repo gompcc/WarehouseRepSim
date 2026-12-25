@@ -33,7 +33,16 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 - Real floor lives in `data/private/floor.json`, rebuilt by `warehouse_brain.floor_export`.
 - Policy re-checked 25 Dec with crossing: `far_value` 1.0, the rest unchanged. Do not re-tune on fewer than 4 paired days.
 
-## NOW (25 Dec, late): real cart loads, 120 an hour, independently reviewed
+## NOW (25 Dec, night): lines per pound, growth, not justification
+Owner: robots are decided; optimise throughput per pound, SME cost-conscious. Top of
+`results/brain/REPORT.md` and the report page are current. Code: `runner.reward`,
+`experiments/growth_study.py`, `last_hour` in the service. Today 4.2, plan 5.0, all steps 6.6.
+Person cost fixed at £23.79 an hour worked, handling times set by us (owner accepts).
+Carry is basket or in-aisle trolley (items + litres + kg), second walks modelled.
+`RECOMMENDED` crews in `runner.py` still date from the old demand; use `growth_study.plan`.
+- [ ] Owner: people picking on 17 and 22 Dec; time 30 boxes and 100 picks; can the WMS top up carts?
+
+## EARLIER (25 Dec, late): real cart loads, 120 an hour, independently reviewed
 Top of `results/brain/REPORT.md` is current; so is the report page. Real days are private, in
 `data/private/days/`. `_real()` = the plan, `_today()` = as exports suggest, `_boxes()` = the
 simulated 16 December file, a cross-check only. Never mix files between arms, and keep robots

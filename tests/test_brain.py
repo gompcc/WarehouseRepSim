@@ -222,8 +222,8 @@ def test_service_runs_a_floor_and_survives_a_restart(lay, orders, tmp_path):
     w._dropped = dropped_and_tell
 
     w.run(1200)
-    before = brain.state()
     clock[0] = w.now
+    before = brain.state()
     brain.journal.close()
     with open(tmp_path / "j.jsonl", "a") as f:
         f.write('{"id": "torn')                         # crash mid-write
@@ -467,6 +467,31 @@ def test_a_dead_robot_and_a_pushed_cart_can_be_put_right(lay, tmp_path):
     b.journal.close()
     assert Brain(lay, Policy(), RecordingRcs(), str(tmp_path / "j.jsonl"),
                  clock=lambda: 0.0).state() == before
+
+
+def test_live_lines_per_pound_adds_up(lay, tmp_path):
+    t = [0.0]
+    b, send = _floor(lay, tmp_path, lines=3, t=t)
+    send("agv_arrived", agv="A1", slot=b.missions["A1"]["slot"])
+    t[0] = 1800.0
+    done = len(b.walks[0]["drops"][0]["lines"])
+    send("dropped", picker="P1", cart="C1")
+    p, c = b.performance(), b.costs
+    spend = 0.5 * c.labour_hour + 27 / 3600 * c.labour_hour + 0.5 * c.equipment_day(1, 1) / 14.33
+    assert p["minutes"] == 30 and p["lines_per_hour"] == 2 * done
+    assert p["lines_per_pound"] == pytest.approx(done / spend, abs=0.01)
+    send("picker_off", picker="P1")
+    t[0] = 3 * 3600.0
+    assert b.performance()["lines_per_pound"] is None              # nobody has been on
+
+
+def test_reward_cannot_be_won_by_swamping_or_by_staying_small():
+    from warehouse_brain.runner import reward
+    plan = lambda lph, per: {"lines_per_hour": lph, "lines_per_pound": per}
+    right = reward(plan(1000, 5.0), 1000)
+    assert right == 5.0 and right > reward(plan(2000, 5.0), 1000)
+    assert right > reward(plan(700, 5.5), 1000)
+    assert reward(plan(700, 5.5)) == 5.5
 
 
 def test_a_silent_picker_raises_an_alert(lay, tmp_path):

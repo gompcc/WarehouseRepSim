@@ -25,6 +25,11 @@ rebuild it from a live floor export and its track graph:
 python -m warehouse_brain.floor_export export.json graph.json data/private/floor.json
 ```
 
+**What it optimises.** `runner.reward`: useful lines per pound, for the lines an hour the day
+needs. Pickers, box handling, robots and carts all cost, extra speed nobody needs earns nothing,
+and falling short is cut hard. For one fixed crew this is the same as the most lines an hour,
+which is what the live rules chase. `python -m experiments.growth_study` rebuilds the results.
+
 **Two cost figures.** `pence` counts pickers and robots only and suits comparing
 rules. `all_in_pence` (from `day`) is the one to quote: whole half shifts, paid
 breaks, overtime, and the people who load and empty carts. It leaves out
@@ -73,7 +78,8 @@ robot. Events go to `POST /event`, each with a unique `id` (resending is safe):
 
 An `agv_arrived` also covers a lost `agv_left`. Send its `mission` too if the RCS gives it, so
 a stale message is refused. Each reply lists the new commands. Phones read `GET /picker/<id>`;
-a wallboard can read `GET /state`, with pickers live, on a walk and free, and any short lines.
+a wallboard can read `GET /state`, with pickers live, on a walk and free, any short lines, and `last_hour`: lines an hour, lines per
+picker-hour and **lines per pound**, the number to run the floor by.
 `GET /alerts` lists whatever has stopped flowing: a robot late by its clock (the RCS shows
 faults on its screen and does not send them), a silent picker, a finished cart still in its
 bay, a cart nobody has touched, or an RCS refusing jobs. Impossible or malformed events are

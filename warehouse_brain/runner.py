@@ -72,6 +72,7 @@ class Scenario:
     hours: float = 3.0                # measured after warm-up
     daily_lines: int = 20_000
     seed: int = 1
+    hours_a_day: float = 2 * 7.5 - 2 / 3     # worked: two shifts less paid breaks
 
     def but(self, **kw) -> "Scenario":
         return replace(self, **kw)
@@ -89,10 +90,14 @@ def simulate(s: Scenario, costs: Costs = Costs(), recorder=None) -> dict:
     w.run((s.warmup_h + s.hours) * 3600)
     d = {k: v - a[k] for k, v in w.stats.items()}
     secs = s.hours * 3600
+    spend = costs.spend_per_hour(s.pickers, s.agvs, s.carts, d["boxes"] / s.hours, s.hours_a_day)
     lph, L, C = d["lines"] / s.hours, max(1, d["lines"]), max(1, d["carts"])
     ps = s.pickers * secs
     return {
         "lines_per_hour": lph,
+        "lines_per_pound": lph / spend, "spend_per_hour": spend,
+        "boxes_per_hour": d["boxes"] / s.hours,
+        "lines_per_person": lph / costs.people(s.pickers, d["boxes"] / s.hours),
         "pence": costs.pence_per_pick(lph, s.pickers, s.agvs, s.carts, s.daily_lines),
         "per_picker_hour": lph / s.pickers,
         "hours_for_day": s.daily_lines / lph if lph else float("inf"),
@@ -100,7 +105,7 @@ def simulate(s: Scenario, costs: Costs = Costs(), recorder=None) -> dict:
         "pause_share": d["pause"] / ps, "wait_share": d["wait"] / ps,
         "idle_share": max(0.0, 1 - (d["walk"] + d["handle"] + d["pause"] + d["wait"]) / ps),
         "metres_per_line": d["metres"] / L, "crossings_per_hour": d["crossings"] / s.hours,
-        "lines_per_trip": L / max(1, d["trips"]),
+        "lines_per_trip": L / max(1, d["trips"]), "second_walks": d["extra_trips"] / L,
         "stops_per_cart": d["stops"] / C, "cycle_min": d["cycle"] / C / 60,
         "agv_drive_share": d["drive"] / (s.agvs * secs),
         "agv_blocked_share": d["blocked"] / (s.agvs * secs),
@@ -139,6 +144,19 @@ def pmap(fn, items, workers: int | None = None) -> list:
     return list(_POOL.map(fn, items, chunksize=1))
 
 
+def reward(r: dict, need: float = 0.0) -> float:
+    """What the study optimises: useful lines per pound spent.
+
+    With *need* (lines an hour the day requires), lines beyond it earn nothing while
+    their people and robots still cost, so nobody can win by swamping the floor. A plan
+    that falls short is cut hard, so nobody can win by staying small either. Without
+    *need* it is plain lines per pound: right for comparing rules with one fixed crew."""
+    if not need:
+        return r["lines_per_pound"]
+    share = r["lines_per_hour"] / need
+    return r["lines_per_pound"] * min(1.0, 1 / share) * min(1.0, share) ** 3
+
+
 def compare(arms: dict[str, Scenario], seeds=(1, 2, 3, 4), fn=simulate) -> dict:
     """{arm: {metric: mean, 'runs': [...], 'se': standard error of pence}}"""
     jobs = [sc.but(seed=s) for sc in arms.values() for s in seeds]
@@ -161,7 +179,8 @@ def paired(a: dict, b: dict) -> tuple[float, float]:
 
 
 def show(res: dict) -> str:
-    cols = [("lines_per_hour", "lines/h", "%.0f"), ("pence", "pence", "%.2f"),
+    cols = [("lines_per_hour", "lines/h", "%.0f"), ("lines_per_pound", "lines/£", "%.2f"),
+            ("lines_per_person", "/person", "%.0f"), ("pence", "pence", "%.2f"),
             ("se", "±se", "%.2f"), ("per_picker_hour", "/picker", "%.0f"),
             ("walk_share", "walk", "%.2f"), ("idle_share", "idle", "%.2f"),
             ("wait_share", "wait", "%.2f"), ("lines_per_trip", "l/trip", "%.2f"),

@@ -27,11 +27,13 @@ import math
 import os
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from urllib.parse import unquote
 
 from . import controller, policy as policy_module
+from .economics import Costs
 from .controller import MOVING, Controller
 from .layout import Layout
 from .policy import Policy
@@ -95,6 +97,10 @@ class Brain:
         self.missions: dict[str, dict] = {}                   # by robot name
         self.sent_at: dict[str, float] = {}                   # by robot name
         self.seen: dict[str, list] = {}
+        self.costs = Costs()
+        self.done_at: deque = deque()                         # (time, lines dropped)
+        self.boxes_at: deque = deque()                        # (time, boxes loaded)
+        self.shift: dict[int, list] = {}                      # picker -> [on, off or None]
         self.unsent: list[dict] = []
         self.walk_due: dict[int, tuple] = {}                  # started, seconds planned
         self.shorts: list[dict] = []
@@ -306,9 +312,11 @@ class Brain:
         elif t == "picker_on":
             pt = self.layout.slot_pt[self._slot(ev)]
             c.add_picker(self._new("picker", ev["picker"]), pt, self.layout.zone_of_pt[pt])
+            self.shift[num("picker")] = [now, None]
         elif t == "picker_off":
             w = self.walks.pop(num("picker"), None)
             self.walk_due.pop(num("picker"), None)
+            self.shift[num("picker")][1] = now
             c.picker_left(num("picker"), w["step"] if w else 0)
         elif t == "cart_moved":
             c.cart_moved(num("cart"), self._slot(ev), now)
@@ -349,6 +357,7 @@ class Brain:
             w = self.walks[k]
             d = w["drops"][w["step"]]
             c.lines_in_box(self.ids["cart"][d["cart"]], len(d["lines"]), now)
+            self.done_at.append((now, len(d["lines"])))
             w["step"] += 1
             if w["step"] == len(w["drops"]):
                 del self.walks[k], self.walk_due[k]
@@ -362,6 +371,7 @@ class Brain:
         lay, kind = self.layout, cmd[0]
         if kind == "load":
             _, cart, boxes = cmd
+            self.boxes_at.append((self.now, sum(self.ctl.box_count(l) for _, l in boxes)))
             return {"do": "load", "cart": self.names["cart"][cart],
                     "boxes": [self.order_names[o] for o, lines in boxes
                               for _ in range(self.ctl.box_count(lines))]}
@@ -447,7 +457,32 @@ class Brain:
                 "zone_backlog": c.zone_backlog(), "orders_waiting": len(c.pool),
                 "lines_done": c.lines_done, "rcs_unsent": len(self.unsent),
                 "short_lines": list(self.shorts),
+                "last_hour": self.performance(),
             }
+
+    def performance(self, window_s: float = 3600.0, hours_a_day: float = 14.33) -> dict:
+        """The number to run the floor by: lines per pound over the last hour, with
+        everybody logged on, box handling, robots and carts all counted."""
+        with self.lock:
+            now = self.clock()
+            start = max(now - window_s, min((s[0] for s in self.shift.values()), default=now))
+            hours = (now - start) / 3600
+            for q in (self.done_at, self.boxes_at):
+                while q and q[0][0] < now - window_s:
+                    q.popleft()
+            lines, boxes = (sum(n for t, n in q if t >= start)
+                            for q in (self.done_at, self.boxes_at))
+            people = sum(max(0.0, (now if off is None else off) - max(on, start))
+                         for on, off in self.shift.values()) / 3600
+            if hours <= 0 or people <= 0:
+                return {"minutes": 0.0, "lines_per_hour": None, "lines_per_pound": None,
+                        "lines_per_picker_hour": None}
+            spend = hours * self.costs.spend_per_hour(
+                people / hours, len(self.ctl.agvs), len(self.ctl.carts), boxes / hours,
+                hours_a_day)
+            return {"minutes": round(hours * 60, 1), "lines_per_hour": round(lines / hours),
+                    "lines_per_pound": round(lines / spend, 2),
+                    "lines_per_picker_hour": round(lines / people)}
 
     def alerts(self, robot_s: float = 240.0, finished_s: float = 300.0,
                untouched_s: float = 600.0, silent_s: float = 600.0) -> list[dict]:

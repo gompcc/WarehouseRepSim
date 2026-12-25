@@ -118,7 +118,9 @@ def record(scenario, start_h=1.0, minutes=30, costs=Costs()) -> dict:
         "carts": [carts.rows[i] for i in sorted(carts.rows)],
         "drops": sorted(d for d in rec.drops if d[0] >= 0),
         "cost": {"labour_s": s.pickers * costs.labour_hour / 3600,
-                 "kit_per_line": 100 * costs.equipment_day(s.agvs, s.carts) / s.daily_lines},
+                 "kit_per_line": (100 * costs.equipment_day(s.agvs, s.carts) / s.daily_lines
+                                  + 100 * costs.labour_hour * costs.station_s_per_box / 3600
+                                  * w.stats["boxes"] / max(1, w.stats["lines"]))},
     }
 
 

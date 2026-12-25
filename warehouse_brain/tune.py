@@ -1,4 +1,6 @@
-"""Policy search: random sampling, successive halving, then local refinement.
+"""Policy search for the most lines per pound (``runner.reward``).
+
+Random sampling, successive halving, then local refinement.
 
 Every candidate faces the same orders and the same bad luck (common random
 numbers), so small differences are real. Winners are always re-scored on
@@ -12,7 +14,7 @@ import sys
 from dataclasses import asdict
 
 from .policy import Policy
-from .runner import Scenario, compare, paired, show
+from .runner import Scenario, compare, reward, show
 
 SPACE = {
     "stop_cost": (10, 20, 30, 45, 60, 80, 110, 150, 200),
@@ -35,6 +37,7 @@ SPACE = {
     "seed_gap": (3.0, 5.0, 8.0),
     "neighbours": (12, 24, 40),
     "carts_per_trip": (3, 4, 6, 8),
+    "lines_per_trip": (6, 8, 10, 12, 15),
 }
 
 
@@ -53,23 +56,26 @@ def nudge(base: Policy, rng, n=2) -> Policy:
 
 
 def search(scn: Scenario, start: Policy, n: int = 96, rounds: int = 5,
-           seed: int = 0, log=print) -> Policy:
+           seed: int = 0, log=print, need: float = 0.0) -> Policy:
+    score = lambda res: {k: reward(r, need) for k, r in res.items()}
     rng = random.Random(seed)
     pool = [start] + [sample(start, rng) for _ in range(n // 2)] + \
            [nudge(start, rng, rng.choice((1, 2, 3))) for _ in range(n - n // 2 - 1)]
     for keep, seeds in ((n // 4, (101,)), (max(4, n // 12), (101, 102, 103))):
         res = compare({str(i): scn.but(policy=p) for i, p in enumerate(pool)}, seeds)
-        order = sorted(res, key=lambda k: res[k]["pence"])
+        got = score(res)
+        order = sorted(got, key=lambda k: -got[k])
         pool = [pool[int(k)] for k in order[:keep]]
-        log(f"  halving: best {res[order[0]]['pence']:.3f}p, start {res['0']['pence']:.3f}p")
+        log(f"  halving: best {got[order[0]]:.3f} lines per pound, first {got['0']:.3f}")
     best = pool[0]
     for r in range(rounds):
         cand = [best] + pool[1:4] + [nudge(best, rng, rng.choice((1, 2))) for _ in range(12)]
         res = compare({str(i): scn.but(policy=p) for i, p in enumerate(cand)},
                       (101, 102, 103, 104))
-        order = sorted(res, key=lambda k: res[k]["pence"])
+        got = score(res)
+        order = sorted(got, key=lambda k: -got[k])
         pool = [cand[int(k)] for k in order[:4]]
-        log(f"  refine {r}: {res['0']['pence']:.3f}p -> {res[order[0]]['pence']:.3f}p")
+        log(f"  refine {r}: {got['0']:.3f} -> {got[order[0]]:.3f} lines per pound")
         if order[0] == "0" and r >= 2:
             break
         best = pool[0]
@@ -89,5 +95,5 @@ if __name__ == "__main__":
     res = compare({"start": scn.but(policy=start), "tuned": scn.but(policy=best)},
                   range(1, 9))
     print(show(res))
-    print("held-out gain (pence, se):", paired(res["start"], res["tuned"]))
+    print("held-out lines per pound:", {k: round(reward(r), 3) for k, r in res.items()})
     print(json.dumps(diff(Policy(), best)))

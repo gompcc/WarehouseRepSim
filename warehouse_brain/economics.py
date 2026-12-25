@@ -50,6 +50,18 @@ class Costs:
                     + carts * self.cart_price / self.agv_life_years)
         return per_year / self.working_days
 
+    def spend_per_hour(self, pickers: int, agvs: int, carts: int, boxes_per_hour: float,
+                       hours_a_day: float) -> float:
+        """Pounds for one hour worked: pickers, box handling, robots and carts.
+        Kit is spread over the hours it runs, so a second shift makes it cheaper."""
+        return (pickers * self.labour_hour
+                + boxes_per_hour * self.station_s_per_box / 3600 * self.labour_hour
+                + self.equipment_day(agvs, carts) / hours_a_day)
+
+    def people(self, pickers: int, boxes_per_hour: float) -> float:
+        """Full-time equivalents on the floor, box handling included."""
+        return pickers + boxes_per_hour * self.station_s_per_box / 3600
+
     def pence_per_pick(self, lines_per_hour: float, pickers: int, agvs: int,
                        carts: int, daily_lines: float = 20_000.0) -> float:
         """Floor picking only, everyone paid to the minute: use it to compare

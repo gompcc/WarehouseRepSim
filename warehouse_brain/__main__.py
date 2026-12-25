@@ -17,7 +17,7 @@ import sys
 
 from .demand import CsvDemand, DemandModel
 from .layout import Layout
-from .runner import RECOMMENDED, compare, full_day, layout_for, pmap, show
+from .runner import RECOMMENDED, compare, full_day, layout_for, pmap, reward, show
 
 
 def scenario(a):
@@ -89,7 +89,9 @@ def size(a):
             for p in (a.pickers - 2, a.pickers, a.pickers + 2)
             for g in (a.agvs - 3, a.agvs, a.agvs + 3) if g > 0}
     res = compare(arms, range(1, a.seeds + 1))
-    print(show(dict(sorted(res.items(), key=lambda kv: kv[1]["pence"]))))
+    need = s.daily_lines / s.hours_a_day
+    print(f"best first: most useful lines per pound, for {need:,.0f} lines an hour")
+    print(show(dict(sorted(res.items(), key=lambda kv: -reward(kv[1], need)))))
 
 
 def flow(a):
