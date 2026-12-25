@@ -36,7 +36,8 @@ Current volume ~13,000 a day. AGVs run ~04:00-11:00 today, then people take over
 ## Findings (real floor, 25 Dec inputs; `results/brain/REPORT.md`)
 1. Recommended: 10 pickers live, 8 robots (buy 10), 30 carts: 19.3p all in, 11.6 h.
 2. One shift: 16 pickers, 20 robots, 48 carts: 20.3p, 7.4 h.
-3. By hand at 130 lines an hour: 18.3p, or 22.9p if others handle the boxes.
+3. By hand at 130 lines an hour, box work included: 18.3p. Robots get under it with 21 s a
+   box plus 10 lines a walk (17.6p). Trolleys grouped by route: ~17.0p (`gap.json`).
 4. Box handling (4.6p) is the swing item; picking with robots is 14.7p.
 5. Keep the empty-slot rule: sending early jams the floor in 6 of 24 runs and gains nothing.
 6. Fewer than about 0.8 robots per picker is a cliff (+5p). Committing ahead costs.
@@ -54,7 +55,8 @@ south walking route, stations for four far aisles.
 - [ ] Owner: one full day of orders with times; aisle lengths and shelf numbering.
 - [ ] Owner: today's real picks per person-hour, trolley size, boxes per cart.
 - [ ] Owner: RCS / middleware interface document. `HikRcs` is an unverified template.
-- [ ] Owner: does 130 lines an hour include building and unloading trolleys? Decides the case.
+- [x] Owner, 25 Dec: 130 lines an hour INCLUDES box work, so 18.3p is the bar to beat.
+- [ ] Owner: are trolley orders already grouped by route? If not, that alone gives ~17.0p.
 - [ ] Owner: time 30 boxes on and off (27 s assumed; 21 s is break-even).
 - [ ] The narrated video (24 Dec) shows the OLD numbers.
 - [ ] Live service: short picks, carts moved by hand, robot withdrawn mid-mission, auth.

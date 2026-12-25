@@ -3,8 +3,19 @@
 **20,000 lines a day costs 19.3p a pick all in**, with 10 pickers live, 8 working robots
 and 30 six-box carts, in 11.6 hours including breaks. **A person with a trolley at 130
 lines an hour costs 18.3p.** Picking itself is cheaper with robots (14.7p, about 180 lines
-per picker-hour); loading and emptying boxes adds 4.6p. If the 130 already includes that
-work, robots lose by 1.0p. If others do it today, by hand is 22.9p and robots win by 3.6p.
+per picker-hour); loading and emptying boxes adds 4.6p. The 130 includes box work (owner, 25 Dec), so as planned
+robots lose by 1.0p.
+
+## What beats 18.3p (four full days each, marked crossings)
+
+| Seconds a box, on and off | 6 lines a walk | 10 lines a walk |
+|---|---|---|
+| 27 (assumed today) | 19.4p | 18.7p |
+| 21 | 18.3p | 17.6p |
+| 15 | 17.1p | 16.6p |
+
+Without robots, grouping six-box trolley orders by route rather than by age is 7-9% faster in
+the model: about 140 lines an hour, 17.0p. Robots should be judged against that as well.
 
 Inputs from the owner: 1.5 x £27,000 per person (£23.79 per hour worked), 6 boxes a cart,
 4 lines a box, crossing the track allowed, 130 lines an hour by hand.
